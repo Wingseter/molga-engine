@@ -1664,7 +1664,7 @@ change after it); results of the earlier steps are in the commit messages and re
 | `build/debug/tests/test_platform_sdl --test-case="native translation*,the native sequence allocator*"` | 3 cases, 104 assertions passed (no display needed) |
 | `test_rendering_sdlgpu -tc="the production entry points keep one shutdown order and one collection"` | 1 case, 24 assertions passed (the source audit of `src/main.cpp` and `src/runtime_main.cpp`: counts unchanged) |
 | `ctest --test-dir build/debug -L unit -LE "smoke\|pixel\|e2e"` | 102 tests, **99 passed, 3 failed**, 473.7 s: `test_ui_render_clip` and `test_gpu_retirement` (no video device) and `test_text` (`test_text.cpp:1312`, "an authored family wins over a legacy single-face pick": pre-existing since `c72ac61`, environment-dependent — it passed in one earlier run of this task and failed in the others) |
-| `ctest --preset debug` (111 registered tests, 60 s preset timeout) | **103 passed, 8 failed**, 950.5 s; no test reported a timeout (`test_ui_scroll` has `TIMEOUT 600` and passed). Failures: `test_ui_render_clip`, `test_gpu_retirement`, `test_rendering_sdlgpu`, `test_imgui_sdlgpu`, `test_platform_sdl`, `test_gpu_sdl` (all need a video device/GPU; `test_platform_sdl`, `test_imgui_sdlgpu`, `test_gpu_sdl` print `Failed to initialize SDL3: No available video device`), `test_text` (as above), and `smoke_end_to_end` (the editor's `--smoke-build` exits 3 with "audio decoder rejected file" for the fixture's `music_intro.mp3`/`music_loop.mp3` — an environment/fixture problem outside the UI path; not compared against a pre-12.3 baseline) |
+| `ctest --preset debug` (111 registered tests, 60 s preset timeout) | **103 passed, 8 failed**, 950.5 s; no test reported a timeout (`test_ui_scroll` has `TIMEOUT 600` and passed). Failures: `test_ui_render_clip`, `test_gpu_retirement`, `test_rendering_sdlgpu`, `test_imgui_sdlgpu`, `test_platform_sdl`, `test_gpu_sdl` (all need a video device/GPU; `test_platform_sdl`, `test_imgui_sdlgpu`, `test_gpu_sdl` print `Failed to initialize SDL3: No available video device`), `test_text` (as above), and `smoke_end_to_end` (the editor's `--smoke-build` exits 3 with "audio decoder rejected file" for the fixture's `music_intro.mp3`/`music_loop.mp3` — Linux-only observation, not compared against a pre-12.3 baseline; the environmental/pre-existing attribution was unproven. The 2026-10-25 follow-up below establishes a separate macOS UI regression after successful audio import) |
 | ASan (`build/asan`, `ASAN_OPTIONS=new_delete_type_mismatch=0`): `test_ui_frame`, `test_ui_input`, `test_ui_focus`, `test_ui`, `test_ui_scroll`, `test_game_view` | 6/6 passed (`test_ui_scroll` 97.8 s) after Step 8 |
 | `rg` source checks after Step 8 | `rg -n 'ProcessInput\(\|ResetPointerCapture\|ApplyPointerState\|kLegacyPointerSurfaceWindow\|UIPointerState' src tests` and the same for `capturedOwner_\|capturedObjectId_`: no matches. `rg -n 'Drain(Text\|NativeText)\|PendingTextEvents' src`: none. `rg -n 'vector<.*PlannedUIEvent' src/UI src/Platform src/Core`: only `src/UI/UISystem.cpp:244`. `rg -n 'DecodeUtf8' src`: `Utf8.{h,cpp}` and two comments (`Utf8.h`, `Text/UnicodeTextBuffer.h`). `rg -n 'UISystem::Get\(\)\.CollectRender\(' src`: `GameOutputRenderer.cpp:159` and `SceneViewWindow.cpp:793`, both with a snapshot first argument. `rg -n 'orderedEvents' src/UI`: `UIInputEvent.h` (field and comment), `UISystem.cpp` (the sequence check and plan pass), and `UISurfaceCoordinateMapping.cpp` (the batch mapping builds the vector; `DropUnfocusedPanelInput` and `KeepFocusingPressSuffix` clear/trim it) — the plan's "only `UIInputEvent.h` and `UISystem.cpp`" expectation predates the mapping/Q6 helpers |
 
@@ -1714,6 +1714,323 @@ deviations (the red state was not observed separately: tests and code landed tog
 facade red gate) was not run as written, so it stays unticked. Step 8 stays unticked: `ctest --preset debug` does
 not report "all tests pass" in this environment (the three unit-suite failures in the Verification table above, plus GPU/display tests
 that cannot run). Step 9 stays unticked: the work landed as the commits above, not as the plan's single commit.
+
+#### Task 12.3 follow-up — smoke fixture canvas-root occlusion (2026-10-25)
+
+> **Implementation record — Opus implementation review approved (2026-10-25).** Opus approved the plan
+> with A1–A5 amendments and accepted the implementation without change requests. Astra completed F1–F5;
+> fix commit `fbfe841` on `brave-carson-cv9y49` follows `d8551ad`. No production source changed.
+> `system_manage` is fast-forwarded to this branch with the fix and documentation record; push waits for
+> user confirmation. Milestone 13 has not started.
+
+**Implemented / deviations.** Changed `tests/smoke/create_fixture.cmake` (five explicit canvas parents,
+unchanged control IDs/rects/scripts and external parent for the one-object badge prefab),
+`tests/smoke/run_end_to_end.cmake` (one ID-based hierarchy helper, badge-instance guard, counts 6/4/6), and
+`tests/test_ui_frame.cpp` (one new case with root/child subcases, exact rects, direct click helper and real
+`ProcessFrame`). Updated this record and `docs/now_going.md`. The test sketch compiled without API changes;
+the implementation adds the planned raw-rect assertions and Korean comments. No behavioral deviation,
+new CTest target, dependency change, sanitizer suppression, or weakened existing smoke predicate.
+
+**Observed red → green and mutation evidence (macOS arm64, 2026-10-25).**
+- F1: Debug build exit 0; isolated smoke ctest exit **8**, runtime **4**, **21.42 s**.
+- F2/F3: Debug build and `test_ui_frame` exit 0; fixed smoke exit **0**, **19.93 s**.
+- A1 fixture mutation: temporarily set TitleButton 1001 parentId to -1. The packaged hierarchy assertion
+  failed with `packaged_main_scene UI object 1001: expected parent 1101, got -1`; ctest exit **8**, **9.80 s**.
+- A1 unit mutation: temporarily pass null parents for both child controls. Build exit 0; the selected new
+  case exited **1**, with `REQUIRE(n->hitTargets.size() == 2)` reporting **0 == 2** in the child subcase.
+- Restored both mutations, rebuilt (exit 0), then reran smoke + `test_ui_frame`: **2/2**, exit **0**, **26.01 s**
+  (smoke 19.79 s, unit 6.22 s). The subsequent matrix used only the restored tree.
+- Focused ten-test gate: **10/10**, exit **0**, **66.30 s**. Separate Release smoke: **1/1**, exit **0**, **13.01 s**.
+
+**Completed full post-fix matrix.** Each preset ran configure, whole-tree `-j 10` build and full ctest with
+`--output-on-failure`; every command exited **0**. No exclusions. Durations below distinguish ctest's own
+elapsed report from the script's integer `date +%s` delta (the clocks differ slightly).
+
+| Preset | Configure / build seconds | Tests | CTest elapsed seconds | Script test seconds |
+|---|---:|---:|---:|---:|
+| Debug | 5 / 12 | **111/111** | 950.13 | 951 |
+| Release | 5 / 79 | **111/111** | 527.74 | 527 |
+| ASan | 6 / 96 | **111/111** | 1126.45 | 1127 |
+| UBSan | 5 / 77 | **111/111** | 1751.97 | 1748 |
+
+No fixed-run log contains `AddressSanitizer`, `LeakSanitizer`, or UBSan `runtime error:` reports.
+All original downstream smoke gates pass, including scripts, two UI scene transitions, both saves,
+physics/audio and GPU validation. **Correction:** blaming this smoke regression on an MP3 decoder/environment
+was wrong. The proven macOS cause is canvas-root occlusion introduced by `981243f`; a fixture-only hierarchy
+fix restores all four suites. The earlier Linux decoder rejection is retained below as that host's observed
+first blocker, not falsely rewritten as a macOS observation or evidence that the UI regression was pre-existing.
+
+**Goal:** Restore the packaged smoke's four real UI actions without changing snapshot layout or routing.
+**Architecture:** Canvas roots own viewport geometry; authored-size visual/action objects are their children.
+The same `SmokeClickPointForObject` → synthetic primary events → `ProcessFrame` path remains the only smoke
+input path. Keep the prefab/font packaging proof, script ownership, scene transitions, physics and rendering checks.
+**Tech Stack:** C++17/doctest, CMake smoke fixtures, SDL_GPU Metal on macOS arm64.
+
+**Observed regression / correction to the Linux record.** macOS verification at `d8551ad` ran
+`cmake --preset <preset>`, `cmake --build --preset <preset> -j 10`, then
+`ctest --preset <preset> --output-on-failure`. All configure/build commands exited 0; each ctest exited 8:
+
+| Preset | Configure / build seconds | Tests | Suite seconds | Only failure (seconds) |
+|---|---:|---:|---:|---|
+| Debug | 5 / 74 | 110/111 | 979.74 | `smoke_end_to_end` (21.02) |
+| Release | 4 / 124 | 110/111 | 573.18 | `smoke_end_to_end` (12.28) |
+| ASan | 5 / 102 | 110/111 | 1095.90 | `smoke_end_to_end` (25.12) |
+| UBSan | 4 / 115 | 110/111 | 1720.22 | `smoke_end_to_end` (34.20) |
+
+No `ASAN_OPTIONS=new_delete_type_mismatch=0` workaround was needed on this Mac. `test_text` and all six
+GPU/display tests passed in every preset. No preset exclusions were added. An isolated Debug rerun
+(`ctest --preset debug -R '^smoke_end_to_end$' -V`) failed in 20.00 s. Incremental Debug builds succeeded for
+all history probes; their isolated smoke results were:
+
+| Revision | Result | Test seconds |
+|---|---|---:|
+| `4cbbf0d` (`system_manage`) | PASS, ctest exit 0 | 21.42 |
+| `c289455` (immediate parent of `981243f`) | PASS, ctest exit 0 | 21.81 |
+| `981243f` (standalone runtime switches to `ProcessFrame`) | FAIL, ctest exit 8; runtime exit 4 | 20.91 |
+| `ee0c8da` (legacy path removal) | same FAIL | 21.29 |
+
+This is a **Task 12.3 integration regression**, first bad commit `981243f`, not a pre-existing macOS failure.
+The earlier Linux-only observation (`--smoke-build` exit 3, MP3 decoder rejection) remains historical evidence
+for that host, but its environment/pre-existing attribution was not baseline-proven and must not explain away
+this failure. On macOS the editor report is `status: ok`, `message: Build completed`; the packaged runtime
+runs 720 frames and exits 4, reported at `tests/smoke/run_end_to_end.cmake:519`. Its report has prefs saved=true,
+slot saved=false, zero scene/UI transitions, and remains in `Scenes/main.json`. Baseline has both saves=true,
+two transitions and `status: ok`. Audio importing succeeds here; no audio decoder fix belongs in this change.
+
+**Root-cause evidence (source locations at `d8551ad`).**
+- `tests/smoke/create_fixture.cmake:410–483` places `UICanvas`, authored `RectTransform`, and visual/button
+  components on the same TitleButton/OptionButton objects; the badge and stage buttons use the same pattern.
+- `src/UI/UILayoutSystem.cpp:2414,2911` gives each canvas root the full canvas rect, then maps it to the viewport.
+  LLDB observed all three main-scene hit rects as raw `(0,0,40960,23040)` = logical `(0,0,640,360)`.
+- `src/UI/UISurfaceCoordinateMapping.cpp:237–240` accepts a center only when its topmost record belongs to the
+  requested object. For title ID 1001, topmost is option ID 1002 (canvas order 1 versus 0), so it returns null.
+- `src/runtime_main.cpp:1181` consequently sets `smokeUIFlowOk=false`, at action index 1 (`LoadFirstStage`),
+  with press phase still true. No title press is injected. The first SaveOption click did dispatch successfully;
+  the missing host seed / false native focus carry-forward is **not** this failure's cause.
+- The legacy path used authored `RectTransform::GetScreenRect` for both synthesis and button gathering;
+  switching to the real snapshot exposed the fixture's inconsistent geometry. Do not restore that split.
+
+**Authority / why fix the fixture.** Approved design
+`docs/plans/2026-08-20-ui-text-production-backbone-design.md` §8.1:459–462 establishes
+`Canvas root > parent UILayoutGroup > self UIContentSizeFitter > authored RectTransform`.
+Subplan `03-ui-layout-rendering.md:1757,2641–2647` repeats that priority and explicitly requires a canvas root
+map exactly onto the viewport. The topmost/occlusion contract in this subplan's pointer-ownership amendment
+and subplan 03 Global Constraints requires render/hit agreement. Thus the code is correct for these authored
+objects: canvas-root controls are **not forbidden**, but they are full-viewport controls. The fixture is wrong
+for its intended disjoint buttons. Preserving small root-control geometry would change public layout behavior
+and require a separately approved design/migration decision, not a smoke-test workaround.
+
+**Files / ownership.**
+- Modify `tests/test_ui_frame.cpp`: direct helper + real layout/`ProcessFrame` regression, next to the existing
+  `smoke click synthesis drives a primary click through ProcessFrame` case (currently line 1149).
+- Modify `tests/smoke/create_fixture.cmake`: hierarchy only, including the generated badge prefab.
+- Modify `tests/smoke/run_end_to_end.cmake`: exact object/UI-component counts and serialized hierarchy checks.
+- Update this section and `docs/now_going.md` **after** implementation verification, recording observed results.
+- No `src/`, `CMakeLists.txt`, dependency, shader, audio, or platform-input changes are planned.
+
+**Exact hierarchy / identity plan.** Add five canvas-only scene roots. Every root has `active:true`,
+`parentId:-1`, the original `UICanvas` payload (reference 800×600, match 0.5 and original sorting), and a
+neutral stretch `RectTransform`. It has no visual, UIButton, script, physics, or Transform component.
+Insert each root directly before its original control so the relative canvas traversal order is preserved.
+
+| Scene | New canvas root ID/name/order | Existing child ID/name | Child parent change |
+|---|---|---|---|
+| main | 1101 / TitleCanvas / 0 | 1001 / TitleButton | -1 → 1101 |
+| main | 1102 / OptionCanvas / 1 | 1002 / OptionButton | -1 → 1102 |
+| main | 1103 / BadgeCanvas / 0 | prefab instance root 1003 / TitleBadge | instance `parentId`: -1 → 1103 |
+| stage1 | 2102 / Stage1Canvas / 0 | 2002 / Stage1Button | -1 → 2102 |
+| stage2 | 3102 / Stage2Canvas / 0 | 3002 / Stage2Button | -1 → 3102 |
+
+Root payload example (repeat with the table's ID/name/order; stage2 root also uses layer 4 to match its child):
+
+```json
+{"name":"TitleCanvas","id":1101,"active":true,"parentId":-1,"components":[
+  {"type":"UICanvas","enabled":true,"referenceResolution":[800.0,600.0],
+   "matchWidthOrHeight":0.5,"sortingOrder":0},
+  {"type":"RectTransform","enabled":true,"anchorMin":[0.0,0.0],"anchorMax":[1.0,1.0],
+   "pivot":[0.5,0.5],"anchoredPosition":[0.0,0.0],"sizeDelta":[0.0,0.0]}
+]}
+```
+
+Remove **only UICanvas** from each original control's components; retain all other component payloads and
+ordering. In `TitleBadge.prefab`, retain its GUID, sole local object ID 1, local parent -1, name, rect and UILabel;
+remove only its UICanvas. The scene's unchanged prefab `rootId:1003` now attaches to BadgeCanvas 1103, with
+`modifications:[]` unchanged. No extra prefab-local object or generated child ID is introduced.
+`SceneSerializer.cpp:149–150,174–175,198–200,250–255` explicitly preserves rootId and resolves that external parent.
+The prefab remains a reusable visual subtree, not a self-contained canvas, and is still packaged/instantiated.
+
+Preserve these authored rect values exactly (all pivots .5/.5, positions 0/0, min=max anchors): title anchor
+(.5,.5), size 360×96; option (.5,.72), 300×68; badge (.5,.16), 420×56; stage1 (.5,.1), 280×72;
+stage2 (.5,.1), 320×72. Preserve label text/fonts, component sorting, canvas sorting, layers, scene paths,
+prefab GUID, audio GUIDs, and script fields. Stage1Button also owns a Transform, TilemapRenderer and AudioSource:
+keep all three on ID 2002, byte-for-byte unchanged; its new root has no world Transform. Do not accidentally
+move tilemap/audio behavior into the root. Stage2 world objects 3001/3003 and their cameras remain untouched.
+
+**Consumer audit / explicit assertion changes.**
+- `runtime_main.cpp:392–429,1165–1177`: action sequence is SaveOption → LoadFirstStage → LoadSecondStage →
+  SaveCompletion; targets are discovered by UIButton + same-object script type, not hardcoded 1001/1002.
+  The helper receives that object's current ID. IDs 1001/1002/2002/3002 therefore remain the clickable objects;
+  no runtime helper change is needed. Title text discovery still sees the same UILabel.
+- Builtin SceneLoadButton/PlayerPrefsButton/SaveSlotButton bind the same-object button; leave them together.
+  Fixture script fields reference paths/preferences/slot/audio GUIDs, not these canvas parent IDs.
+  `tests/dummy_valid_lib.cpp` has no 1001/1002/2002/3002 lookup; keep its component-owning world objects unchanged.
+- Editor `src/main.cpp:181–243` loads the scene/prefab and reports `world.Objects().size()`; no fixed count or
+  canvas-ID assumption is embedded there. Main now has **6** objects (three roots + three controls), stage1
+  and stage2 each **4**. Keep the prefab assertion meaningful: without its root the main count is 5, not 6.
+- `run_end_to_end.cmake:56`: editor count **3 → 6**; `:571`: final runtime count **3 → 4**;
+  `:596`: final `uiComponentsLoaded` **5 → 6** (root Canvas+Rect = 2; child Rect+Image+Button+Label = 4).
+  `runtime_main.cpp:355–367` counts those types across objects. Font count stays 1, sprites 2, physics bodies/
+  shapes 2, scene/UI transitions 2, scripts and all remaining report predicates stay unchanged.
+- In the existing packaged JSON checks, assert the five root IDs/types and each child parent ID by ID, not
+  vector index; assert clickable objects retain UIButton and their action script but no UICanvas. For the
+  badge, assert `rootId=1003,parentId=1103`, local ID 1 retains UILabel/RectTransform and has no UICanvas.
+  Use CMake `string(JSON ...)` over the already-read scene/prefab values; reject missing/duplicate IDs and
+  missing components with `message(FATAL_ERROR ...)`. This guards the actual generated fixture, not just the
+  independently authored unit-test arrangement. Do not replace the existing catalog/font/prefab checks.
+
+**Implementation steps / red–green gates.**
+
+- [x] **Step F1 — preserve the real red gate.** Before changing fixtures, build Debug and run
+  `ctest --preset debug -R '^smoke_end_to_end$' -V`. Expect ctest 8, editor success, runtime 4, zero UI
+  transitions and prefs=true/slot=false. Record duration/report fields here; the historical runs above already
+  prove this red state, but repeat against the executor's starting tree. Do not label audio rejection equivalent.
+- [x] **Step F2 — add focused contract coverage in `test_ui_frame.cpp`.** Reuse `UIFrameFixture`, `AddObject`,
+  `AddOffsetRect`, and its real text/layout service; clear its initial World and create the two arrangements
+  below. Test `SmokeClickPointForObject` directly, then deliver its points via `MakeSyntheticPrimaryButtonEvent`
+  and separate `ProcessFrame` press/release calls. Existing private fixture pointers must not be used after Clear.
+  The concrete test shape is:
+
+```cpp
+TEST_CASE("smoke click points respect canvas roots and child button geometry") {
+    bool children = false;
+    SUBCASE("canvas-root buttons overlap despite disjoint authored rects") {}
+    SUBCASE("child buttons preserve disjoint authored rects") { children = true; }
+    UIFrameFixture f;
+    f.World().Clear();
+    int lowClicks = 0;
+    int highClicks = 0;
+    auto addCanvas = [&](unsigned int id, int order, float x, float y) {
+        auto* object = AddObject(f.World(), id, nullptr);
+        AddOffsetRect(*object, x, y, 100.0f, 60.0f);
+        auto* canvas = object->AddComponent<UICanvas>();
+        REQUIRE(canvas != nullptr);
+        canvas->SetScaleMode(UICanvasScaleMode::ConstantPixelSize);
+        canvas->SetSortingOrder(order);
+        return object;
+    };
+    auto* lowRoot = addCanvas(children ? 1101u : 1001u, 0, 20.0f, 20.0f);
+    auto* highRoot = addCanvas(children ? 1102u : 1002u, 1, 200.0f, 120.0f);
+    auto* low = lowRoot;
+    auto* high = highRoot;
+    if (children) {
+        low = AddObject(f.World(), 1001u, lowRoot);
+        high = AddObject(f.World(), 1002u, highRoot);
+        AddOffsetRect(*low, 20.0f, 20.0f, 100.0f, 60.0f);
+        AddOffsetRect(*high, 200.0f, 120.0f, 100.0f, 60.0f);
+    }
+    auto* lowButton = low->AddComponent<UIButton>();
+    auto* highButton = high->AddComponent<UIButton>();
+    REQUIRE(lowButton != nullptr);
+    REQUIRE(highButton != nullptr);
+    lowButton->SetOnClick([&] { ++lowClicks; });
+    highButton->SetOnClick([&] { ++highClicks; });
+    const auto n = f.BuildN();
+    REQUIRE(n != nullptr);
+    const auto lp = molga::ui::SmokeClickPointForObject(*n, 1001u);
+    const auto hp = molga::ui::SmokeClickPointForObject(*n, 1002u);
+    REQUIRE(hp.has_value());
+    std::uint64_t sequence = 0;
+    auto click = [&](FixedPoint point) {
+        for (const bool down : {true, false}) {
+            auto input = f.Frame({molga::ui::MakeSyntheticPrimaryButtonEvent(
+                ++sequence, kSurfaceWindow, point, down)});
+            input.nativeWindowFocusedAtBatchStart = false; // hidden smoke window; no seed
+            (void)f.Process(input);
+        }
+    };
+    if (children) {
+        REQUIRE(lp.has_value());
+        CHECK(lp->x.Raw() == 70 * 64);
+        CHECK(lp->y.Raw() == 50 * 64);
+        CHECK(hp->x.Raw() == 250 * 64);
+        CHECK(hp->y.Raw() == 150 * 64);
+        click(*lp);
+        CHECK(lowClicks == 1);
+        CHECK(highClicks == 0);
+    } else {
+        CHECK_FALSE(lp.has_value());
+        CHECK(hp->x.Raw() == 320 * 64);
+        CHECK(hp->y.Raw() == 320 * 64);
+    }
+    click(*hp);
+    CHECK(highClicks == 1);
+    CHECK(lowClicks == (children ? 1 : 0));
+}
+```
+
+  Also assert the two root-button hit rectangles are exactly `(0,0,640,640)` and the child hit rectangles
+  exactly `(20,20,100,60)` / `(200,120,100,60)`, in raw 26.6 units, by their object IDs in `n->hitTargets`.
+  The contract test should already pass with correct production code: **do not invent a failing unit gate**
+  by breaking the implementation. The fixture E2E is the true red gate. Its child case protects against
+  future layout regressions; its root case prevents making the fixture green by permitting click-through.
+- [x] **Step F3 — restructure the generated fixture and tighten its assertions.** Apply the exact hierarchy
+  table/root payload, move only Canvas ownership, and change only the three enumerated report counts. Add the
+  packaged-JSON hierarchy assertions above. Run the focused test and Debug smoke. Expected green includes
+  both saves=true, two UI-driven scene transitions, editor objects=6, runtime objects=4, final UI components=6.
+  If another failure appears, diagnose it; do not weaken unrelated expected values to make E2E pass.
+
+**Verification commands / exit contract.** Run from the repository root. No test exclusion or sanitizer
+suppression is introduced; respect each preset's timeout, and rerun externally interrupted commands rather
+than calling them failures/passes.
+
+```bash
+cmake --build --preset debug -j 10
+ctest --preset debug -R '^test_ui_frame$' --output-on-failure
+ctest --preset debug -R '^smoke_end_to_end$' -V
+ctest --preset debug -R '^(test_ui_frame|test_ui_input|test_ui_focus|test_ui_layout|test_ui_components|test_ui|test_game_view|test_scene_runtime|test_scene_serializer|runtime_smoke)$' --output-on-failure
+ctest --preset debug --output-on-failure
+cmake --build --preset release -j 10
+ctest --preset release -R '^smoke_end_to_end$' -V
+ctest --preset release --output-on-failure
+cmake --build --preset asan -j 10
+ctest --preset asan --output-on-failure
+cmake --build --preset ubsan -j 10
+ctest --preset ubsan --output-on-failure
+```
+
+- [x] **Step F4 — run the full four-preset matrix.** Full reruns in all four presets are intentional: the
+  changed fixture is shared by every package E2E, its new parent hierarchy touches a mixed UI/tilemap object,
+  and the prior failure masked downstream smoke gates. Expected **111/111 in each preset**, including the
+  expanded doctest case within the existing `test_ui_frame` executable. Record actual counts/durations,
+  command exit codes, and any sanitizer report here; never replace observations with this expectation.
+  No new CTest target or CMake registration is necessary. This is not visible-editor/native IME qualification.
+
+**Non-goals / risks / review questions.** No changes to `TopmostHitRecordAt`, `SmokeClickPointForObject`,
+canvas-root arrangement, synthetic focus/seed/tick policy, or runtime dispatch. No smoke-only authored-rect
+path, arbitrary point fallback, forced callback, click-through, weakened physics/camera/audio assertion,
+or general legacy-scene migration. A fixture hierarchy fix does **not** promise compatibility for existing
+user scenes with small controls colocated on Canvas roots; that separate editor/migration issue belongs to
+subplan 05. Full-viewport root controls remain legal and are covered by the negative case. Keep Stage1Button's
+world-space components unchanged and check all existing downstream physics/audio probes after reparenting.
+The badge loses its self-contained canvas intentionally; it is always instantiated under the explicit scene
+canvas in this fixture, and packaged prefab/font validation must still pass. If review demands preserving the
+old root-control rendering behavior, stop for an authority decision rather than quietly changing layout.
+
+**Commit and durable-record plan (after implementation review / explicit commit authorization).** One fix
+commit for the focused test plus the two smoke CMake files; one docs commit for this subplan and
+`docs/now_going.md`. Suggested subjects: `fix: place smoke UI controls below canvas roots` and
+`docs: record macOS smoke regression verification`. End **each** message with exactly:
+
+```text
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+```
+
+- [x] **Step F5 — record results and update resume state.** Recorded implementation, red/green/mutation
+  evidence and completed four-preset results above; corrected the environmental inference without erasing
+  the historical Linux observation. Updated `docs/now_going.md` to fix commit `fbfe841`, approved by Opus
+  on 2026-10-25. `system_manage` is fast-forwarded to this branch with the fix and documentation record.
+  **Next:** push waits for user confirmation. Milestone 13 has not started. Genuine IME/visible interaction
+  carry-forwards remain; passing hidden-window smoke is not their qualification.
 
 ### Task 13.1: Build a platform-independent, idempotent per-window text-input arbiter
 

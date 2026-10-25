@@ -1,8 +1,8 @@
 # Molga Engine - 프로젝트 현황
 
-> 갱신일: **2026-10-19**
-> 확인 기준: branch `claude/brave-carson-cv9y49`, 코드 HEAD `ee0c8da`(Task 12.3 Step 8, 레거시 포인터 경로 삭제) 위에 이 문서 커밋(이 커밋)을 얹은 상태. 선행 기준은 `5221344`(Task 12.2 기록)와 `c72ac61`(Step 5e amendment 구현), `dcd0deb`(GCC 13 수정, PR #27 병합 `c7096dd` 위).
-> 검증 환경: **Linux GCC 13 Debug**(+ UI 타깃 ASan). macOS는 이번에 다시 실행하지 않았다.
+> 갱신일: **2026-10-25**
+> 확인 기준: branch `brave-carson-cv9y49`, smoke fixture 수정 커밋 **`fbfe841`**(`d8551ad` 다음). Opus implementation review approved (2026-10-25). `system_manage`는 수정과 문서 기록을 포함한 이 브랜치로 fast-forward했다. Push는 사용자 확인 대기.
+> 검증 환경: **macOS arm64 / Metal**, Debug·Release·ASan·UBSan 전체 suite 각각 **111/111 통과**. 아래 Linux 기록은 이전 실행의 이력이다.
 > 이 문서는 진행 상태와 재개 지점의 요약이다. 승인된 설계와 실행 하위 계획을 대체하지 않는다.
 
 ## 현재 위치와 즉시 재개 지점
@@ -14,16 +14,23 @@
 에디터 Game View와 standalone runtime의 UI 입력은 이제 이 하나의 순서 있는 루프를 지나며,
 레거시 `ProcessInput` 경로는 삭제됐다.
 
-**현재 위치: Task 12.3 완료. 다음: Milestone 13(IME·텍스트 입력) — Task 13.1(플랫폼 독립 텍스트 입력
-arbiter)부터, 하위 계획 04 순서대로. 그 뒤 Milestone 14(텍스트 편집·표시·접근성 트리) → 에디터
-저작·마이그레이션(05) → 패키징(06) → 최종 qualification(07).**
+**현재 위치: Task 12.3 smoke fixture canvas-root occlusion 후속 수정·검증 완료, Opus 구현 검토 승인(2026-10-25).
+수정 커밋 `fbfe841`과 문서 기록을 포함한 브랜치로 `system_manage` fast-forward 완료. Push는 사용자 확인을 기다린다.
+Milestone 13은 아직 시작하지 않았다.** 통합 뒤 Task 13.1(플랫폼 독립 텍스트 입력 arbiter)부터
+하위 계획 04 순서대로 진행한다. Milestone 14 → 저작·마이그레이션(05) → 패키징(06) → qualification(07)은 후속이다.
 
-Task 12.3은 2026-10-19에 구현·검증을 마쳤다(Linux GCC 13, 커밋 `e93c2a8`…`ee0c8da`).
-단위 suite(`ee0c8da` 기준)는 102개 중 99개 통과, 실패 3개는 이 환경의 기존 실패(video device가 없는 `test_ui_render_clip`·`test_gpu_retirement`, 기존 결함 `test_text`)다(아래 검증 현황).
-`ctest --preset debug`는 111개 중 103개 통과, 실패 8개는 display/GPU가 없어서 실패하는 것 6개, 기존 결함 `test_text`,
-그리고 픽스처 mp3를 오디오 디코더가 거절하는 `smoke_end_to_end`다. 이 세션의 커밋은 오디오·임포터·smoke 파일을 건드리지 않았다(`AudioImporter.cpp`의 `ma_decoder_init_file` 실패, 픽스처는 `tests/smoke/create_fixture.cmake`가 생성) — 별도로 조사할 기존/환경 문제다. ASan은 UI 상호작용 6개 타깃(`test_ui_frame`·`test_ui_input`·`test_ui_focus`·`test_ui`·
-`test_ui_scroll`·`test_game_view`)만 실행해 통과했다. **GUI·픽셀·smoke·e2e·host 이벤트 테스트와 Release·UBSan·
-macOS 재실행은 하지 않았다.** 구현 상태와 검증 상태는 아래에서 별도로 기록한다.
+Task 12.3은 `e93c2a8`…`ee0c8da`에 구현됐으나, macOS 전체 검증에서 smoke 회귀를 확인했다.
+`4cbbf0d` 및 `c289455`에서는 통과하고 바로 다음 `981243f`부터 runtime exit 4로 실패했다.
+Canvas와 버튼을 같은 오브젝트에 둔 픽스처가 새 스냅샷 경로에서 전체 뷰포트 크기가 되어
+OptionButton이 TitleButton을 가렸다. 다섯 canvas root를 분리하고 기존 버튼/라벨을 자식으로 옮겼다.
+ID·저작 rect·스크립트·실제 hit-test/ProcessFrame 경로는 유지했으며 production source는 바꾸지 않았다.
+
+**MP3 디코더/환경 문제로 이 smoke 회귀를 분류했던 설명은 잘못됐다.** Linux에서 관찰한 decoder
+rejection은 그 환경의 선행 blocker였을 뿐, macOS에서 확인한 원인은 `981243f`의 canvas-root occlusion이다.
+수정 전 네 프리셋 모두 110/111, 수정 후 **Debug·Release·ASan·UBSan 각각 111/111** 통과했다.
+`test_text`와 GPU/display 테스트도 모두 통과했다. 두 mutation을 실제 실패시킨 뒤 복원하여 재검증했다.
+자세한 근거·명령·이행 기록은 하위 계획 04의 **Task 12.3 follow-up — smoke fixture canvas-root occlusion
+(2026-10-25)** 절과 아래 최신 검증 표를 본다. Visible editor/IME 수동 qualification 완료를 뜻하지 않는다.
 Task 12.2는 2026-10-18에 구현·검증을 마쳤다(커밋 `7f57c71`…`6c8431d`).
 Task 11.3 Step 5e 스크롤 수렴성 amendment는 `c72ac61`에 반영돼 있다.
 
@@ -65,7 +72,7 @@ signing/notarization, Intel/Universal 2, Linux, Windows, older-macOS qualificati
 | 04 · Task 12.1 | 순서 있는 UI 이벤트, 스냅샷 N 기준 타깃 계획·결과 합산 | `f9ac229`로 반영됨 |
 | 12.1 포인터 소유권 amendment | 장식 UI의 조상 라우팅, 클릭 차단, self-or-ancestor 스크롤 연결 | `5c2fc17`로 반영됨 |
 | 04 · Task 12.2 | identity 기반 포커스·캡처·탐색·단일 이벤트 스크롤 | 반영됨(2026-10-18). `7f57c71` `1717f46` `7aaf24d` `17263ee` `58f0b8c` `f1a5667` `b9c0444` `6c8431d`. 실제 프레임 경로 연결은 12.3 |
-| 04 · Task 12.3 | `UISystem::ProcessFrame`과 실제 입력 경로 통합 | 반영됨(2026-10-19). `e93c2a8` `715ecbb` `b2e829e` `acb1b05` `520a711` `a36ad58` `43debe8` `c289455` `981243f` `419c14e` `ee0c8da`. macOS 미실행 항목은 아래 |
+| 04 · Task 12.3 | `UISystem::ProcessFrame`과 실제 입력 경로 통합 | 반영됨. `fbfe841` smoke fixture 후속 수정·네 프리셋 111/111 검증 완료, Opus 구현 검토 승인(2026-10-25), system_manage fast-forward 완료. Milestone 13 미착수 |
 | 04 · Milestone 13–14 | IME 소유권, native event/ImGui 연결, 텍스트 편집·표시, 내부 접근성 트리 | 후속 작업 |
 | 05 · Milestone 15 | UI/Text 에디터 저작과 명시적 legacy migration | 후속 작업 |
 | 06 · Milestone 16–17 | macOS resource-root·font/dependency 검증·패키징 정책 | 후속 작업 |
@@ -237,9 +244,10 @@ macOS 등 display가 있는 환경에서만 확인할 수 있는 항목(실제 G
 - **Q5** `UIFixedTickClock`은 호출당 16 tick(0.25초) 상한. 초과분은 버리고 carry = total % Step. 권위 문서(상한 없음)와 다른, 사용자가 승인한 편차.
 - **Q6** Game View에서 포커스를 만든 클릭을 UI에 전달한다(옛 느낌): 패널이 포커스가 없고 직전 프레임에 ImGui가 이미지 hover를 보고했다면, 첫 주 버튼 press와 그 뒤 이벤트를 전달하고 그 앞은 버린다. 같은 프레임에 ImGui가 포커스를 확인하지 않으면 기존 `LoseInputFocus` 경로가 capture를 풀어 뒤 배치의 release가 클릭이 되지 않는다(같은 배치 안의 press+release는 ImGui 판정 전에 발송된다).
 
-### 4. 다음 작업: Milestone 13 — IME·텍스트 입력 (Task 13.1 → 13.2 → 13.3)
+### 4. 통합 후 후속 작업: Milestone 13 — 아직 시작하지 않음 (Task 13.1 → 13.2 → 13.3)
 
-하위 계획 04의 `Task 13.1`(플랫폼 독립 per-window 텍스트 입력 arbiter)부터 시작한다. 12.3이 미리 구현한 부분을
+Opus 구현 검토·수정 커밋 `fbfe841`·`system_manage` fast-forward를 마쳤으며, push는 사용자 확인 전 금지다.
+Milestone 13 착수 지시를 받은 뒤 하위 계획 04의 `Task 13.1`(플랫폼 독립 per-window 텍스트 입력 arbiter)부터 시작한다. 12.3이 미리 구현한 부분을
 하위 계획 04의 두 Task에 "Inherited from Task 12.3" 블록으로 적어 뒀다.
 
 - **13.1:** `src/Platform/NativeInputEvent.{h,cpp}`가 이미 있다 → Step 4b는 Create가 아니라 Modify(`text`, `textInputOwnerTransition` 추가; `NativeTextEvent`는 13.1이 만든다). 시퀀스 할당기·`NativeSurfaceBatchStart`(int32 픽셀 씨앗)·`NativeTranslateContext`가 있다. 비-UI SDL 이벤트는 시퀀스만 소비하고 배치에 넣지 않는다. SDL3의 `event.key.mod`.
@@ -415,7 +423,36 @@ smoke report가 존재한다. 이 기능 목록은 이번 갱신에서 전부 �
 
 ## 검증 현황과 완료 기준
 
-### 2026-10-19 Task 12.3 검증 — Linux GCC 13 Debug + UI ASan (macOS 재실행 없음)
+### 2026-10-25 Task 12.3 후속 수정 — macOS arm64 전체 네 프리셋
+
+검증 대상은 `d8551ad` + fixture/회귀 테스트 수정으로, 이후 수정 커밋 `fbfe841`에 그대로 기록했다. 각 프리셋에서
+`cmake --preset <preset>` → `cmake --build --preset <preset> -j 10` →
+`ctest --preset <preset> --output-on-failure`를 끝까지 실행했다. Configure/build/ctest 모두 exit 0,
+테스트 제외나 sanitizer 억제 옵션 없음. Opus 구현 검토는 2026-10-25 승인됐다.
+
+| 프리셋 | 통과 | CTest 보고 시간 | 스크립트 정수 시간 |
+|---|---:|---:|---:|
+| Debug | **111/111** | 950.13초 | 951초 |
+| Release | **111/111** | 527.74초 | 527초 |
+| ASan | **111/111** | 1126.45초 | 1127초 |
+| UBSan | **111/111** | 1751.97초 | 1748초 |
+
+시간 열은 각각 CTest elapsed와 `date +%s` 차이로, 서로 다른 clock 보고값을 보존했다.
+Focused UI/runtime 10개도 10/10(exit 0, 66.30초), Release 단독 smoke `-V`는 1/1(exit 0, 13.01초).
+로그에서 AddressSanitizer/LeakSanitizer/UBSan `runtime error:` 보고는 없었다.
+
+Red gate: 수정 전 smoke ctest 8/runtime 4(21.42초) → 수정 후 exit 0(19.93초).
+TitleButton 부모를 -1로 돌린 mutation은 `expected parent 1101, got -1`로 실패(exit 8, 9.80초),
+unit child-parent를 제거한 mutation은 `hitTargets.size()` 0 != 2로 실패(exit 1).
+둘 다 복원하고 smoke+unit 2/2(exit 0, 26.01초), 이어 전체 matrix를 통과했다.
+새 부모/자식 구조의 editor object count=6, runtime count=4, UI component count=6이며,
+두 UI scene transition·prefs/slot 저장·physics/audio/GPU 기존 smoke 조건도 그대로 통과했다.
+
+이후 절은 날짜별 **역사적 실행 기록**이다. 그 당시의 미실행/실패 상태를 현재 상태와 혼동하지 않는다.
+Linux MP3 거절 기록은 남기되, 이를 smoke 회귀 전체의 환경 원인으로 분류한 결론은 철회한다.
+실제 macOS 회귀 경계는 `c289455` PASS → `981243f` FAIL이며 이번 fixture 수정으로 해소했다.
+
+### 2026-10-19 Task 12.3 검증 — Linux GCC 13 Debug + UI ASan (당시 macOS 재실행 없음)
 
 환경은 Linux, GCC 13, Debug(`build/debug`)와 ASan(`build/asan`)이다. 이 컨테이너에는 display/GPU가 없다
 (`Failed to initialize SDL3: No available video device`). 아래는 `ee0c8da`(이후 소스 변경 없음)에서 실제로 실행한 결과다.
@@ -427,7 +464,7 @@ smoke report가 존재한다. 이 기능 목록은 이번 갱신에서 전부 �
 | `build/debug/tests/test_platform_sdl --test-case="native translation*,the native sequence allocator*"` | 3 cases / 104 assertions 통과(display 불필요) |
 | `test_rendering_sdlgpu` 소스 감사 케이스 | 통과(24 assertions). `EngineShutdown(host, sink)` 등 4개 카운트 불변 |
 | `ctest --test-dir build/debug -L unit -LE "smoke\|pixel\|e2e"` | 102개 중 **99개 통과, 3개 실패**, 473.7초: `test_ui_render_clip`·`test_gpu_retirement`(video device 없음), `test_text`(`test_text.cpp:1312`, 기존 결함 — 이번 작업 중 한 번은 통과, 나머지는 실패하는 환경 의존) |
-| `ctest --preset debug` (등록 111개, 프리셋 60초 제한) | **103개 통과, 8개 실패**, 950.5초. timeout으로 보고된 테스트 없음(`test_ui_scroll`은 `TIMEOUT 600`으로 통과). 실패: `test_ui_render_clip`·`test_gpu_retirement`·`test_rendering_sdlgpu`·`test_imgui_sdlgpu`·`test_platform_sdl`·`test_gpu_sdl`(display/GPU 필요), `test_text`(위), `smoke_end_to_end`(편집기 `--smoke-build`가 코드 3으로 종료: 픽스처 mp3를 오디오 디코더가 거절 — UI 경로 밖의 환경/픽스처 문제이며 12.3 이전 기준선과 비교하지는 않았다) |
+| `ctest --preset debug` (등록 111개, 프리셋 60초 제한) | **103개 통과, 8개 실패**, 950.5초. timeout으로 보고된 테스트 없음(`test_ui_scroll`은 `TIMEOUT 600`으로 통과). 실패: `test_ui_render_clip`·`test_gpu_retirement`·`test_rendering_sdlgpu`·`test_imgui_sdlgpu`·`test_platform_sdl`·`test_gpu_sdl`(display/GPU 필요), `test_text`(위), `smoke_end_to_end`(편집기 `--smoke-build`가 코드 3으로 종료: 픽스처 mp3를 오디오 디코더가 거절 — 당시 Linux의 관찰이며 기준선 비교 없음. 환경/기존 문제라는 분류는 철회: 2026-10-25 macOS에서 별도의 canvas-root occlusion 회귀를 확인·수정함) |
 | ASan: `test_ui_frame` `test_ui_input` `test_ui_focus` `test_ui` `test_ui_scroll` `test_game_view` | 6/6 통과(`ASAN_OPTIONS=new_delete_type_mismatch=0`; `test_ui_scroll` 97.8초) |
 | `rg` 게이트 | `ProcessInput(`·`ResetPointerCapture`·`ApplyPointerState`·`kLegacyPointerSurfaceWindow`·`UIPointerState`·`capturedOwner_`: 0건. `Drain(Text\|NativeText)\|PendingTextEvents`: 0건. `vector<.*PlannedUIEvent`: `src/UI/UISystem.cpp:244`만. `DecodeUtf8`: `Utf8.{h,cpp}`와 주석 2건. `orderedEvents`: `UIInputEvent.h`·`UISystem.cpp`·`UISurfaceCoordinateMapping.cpp`(배치 매핑이 벡터를 만들고 Q6 도우미가 자른다) |
 | mutation | 이번 실행에서 `KeepFocusingPressSuffix` 8종·`PointerDepartureNeededOnSurfaceChange` 3종(각각 `test_game_view`의 지정 케이스를 실패시킴), `Build`가 any-surface/다른 창을 읽는 2종과 라우터가 다른 창에 쓰는 1종(각각 `test_ui_frame`의 색 케이스 2개를 실패시킴). 체크섬 백업으로 복원하고 전체 트리를 다시 빌드했다. 이전 단계의 mutation은 하위 계획 04의 기록 참조 |
