@@ -370,10 +370,6 @@ file(WRITE "${FIXTURE_ROOT}/Assets/Prefabs/TitleBadge.prefab" [=[
     "active": true,
     "parentId": -1,
     "components": [{
-      "type": "UICanvas", "enabled": true,
-      "referenceResolution": [800.0, 600.0],
-      "matchWidthOrHeight": 0.5, "sortingOrder": 0
-    }, {
       "type": "RectTransform", "enabled": true,
       "anchorMin": [0.5, 0.16], "anchorMax": [0.5, 0.16],
       "pivot": [0.5, 0.5], "anchoredPosition": [0.0, 0.0],
@@ -403,17 +399,21 @@ file(WRITE "${FIXTURE_ROOT}/Scenes/main.json" [=[
   "version": "1.0",
   "name": "한글 타이틀",
   "gameObjects": [{
+    "name": "TitleCanvas", "id": 1101, "active": true, "parentId": -1,
+    "components": [{
+      "type": "UICanvas", "enabled": true,
+      "referenceResolution": [800.0, 600.0], "matchWidthOrHeight": 0.5, "sortingOrder": 0
+    }, {
+      "type": "RectTransform", "enabled": true,
+      "anchorMin": [0.0, 0.0], "anchorMax": [1.0, 1.0], "pivot": [0.5, 0.5],
+      "anchoredPosition": [0.0, 0.0], "sizeDelta": [0.0, 0.0]
+    }]
+  }, {
     "name": "TitleButton",
     "id": 1001,
     "active": true,
-    "parentId": -1,
+    "parentId": 1101,
     "components": [{
-      "type": "UICanvas",
-      "enabled": true,
-      "referenceResolution": [800.0, 600.0],
-      "matchWidthOrHeight": 0.5,
-      "sortingOrder": 0
-    }, {
       "type": "RectTransform",
       "enabled": true,
       "anchorMin": [0.5, 0.5],
@@ -453,15 +453,21 @@ file(WRITE "${FIXTURE_ROOT}/Scenes/main.json" [=[
       "fields": {"Scene Path": "Scenes/stage1.json"}
     }]
   }, {
+    "name": "OptionCanvas", "id": 1102, "active": true, "parentId": -1,
+    "components": [{
+      "type": "UICanvas", "enabled": true,
+      "referenceResolution": [800.0, 600.0], "matchWidthOrHeight": 0.5, "sortingOrder": 1
+    }, {
+      "type": "RectTransform", "enabled": true,
+      "anchorMin": [0.0, 0.0], "anchorMax": [1.0, 1.0], "pivot": [0.5, 0.5],
+      "anchoredPosition": [0.0, 0.0], "sizeDelta": [0.0, 0.0]
+    }]
+  }, {
     "name": "OptionButton",
     "id": 1002,
     "active": true,
-    "parentId": -1,
+    "parentId": 1102,
     "components": [{
-      "type": "UICanvas", "enabled": true,
-      "referenceResolution": [800.0, 600.0],
-      "matchWidthOrHeight": 0.5, "sortingOrder": 1
-    }, {
       "type": "RectTransform", "enabled": true,
       "anchorMin": [0.5, 0.72], "anchorMax": [0.5, 0.72],
       "pivot": [0.5, 0.5], "anchoredPosition": [0.0, 0.0],
@@ -490,10 +496,20 @@ file(WRITE "${FIXTURE_ROOT}/Scenes/main.json" [=[
       }
     }]
   }, {
+    "name": "BadgeCanvas", "id": 1103, "active": true, "parentId": -1,
+    "components": [{
+      "type": "UICanvas", "enabled": true,
+      "referenceResolution": [800.0, 600.0], "matchWidthOrHeight": 0.5, "sortingOrder": 0
+    }, {
+      "type": "RectTransform", "enabled": true,
+      "anchorMin": [0.0, 0.0], "anchorMax": [1.0, 1.0], "pivot": [0.5, 0.5],
+      "anchoredPosition": [0.0, 0.0], "sizeDelta": [0.0, 0.0]
+    }]
+  }, {
     "prefabInstance": {
       "guid": "33333333333333333333333333333333",
       "rootId": 1003,
-      "parentId": -1,
+      "parentId": 1103,
       "modifications": []
     }
   }]
@@ -570,13 +586,20 @@ file(WRITE "${FIXTURE_ROOT}/Scenes/stage1.json" [=[
       }
     }]
   }, {
-    "name": "Stage1Button", "id": 2002, "active": true, "parentId": -1,
+    "name": "Stage1Canvas", "id": 2102, "active": true, "parentId": -1,
+    "components": [{
+      "type": "UICanvas", "enabled": true,
+      "referenceResolution": [800.0, 600.0], "matchWidthOrHeight": 0.5, "sortingOrder": 0
+    }, {
+      "type": "RectTransform", "enabled": true,
+      "anchorMin": [0.0, 0.0], "anchorMax": [1.0, 1.0], "pivot": [0.5, 0.5],
+      "anchoredPosition": [0.0, 0.0], "sizeDelta": [0.0, 0.0]
+    }]
+  }, {
+    "name": "Stage1Button", "id": 2002, "active": true, "parentId": 2102,
     "components": [{
       "type": "Transform", "enabled": true,
       "position": [0.0, 180.0], "rotation": 0.0, "scale": [1.0, 1.0]
-    }, {
-      "type": "UICanvas", "enabled": true,
-      "referenceResolution": [800.0, 600.0], "matchWidthOrHeight": 0.5, "sortingOrder": 0
     }, {
       "type": "RectTransform", "enabled": true,
       "anchorMin": [0.5, 0.1], "anchorMax": [0.5, 0.1], "pivot": [0.5, 0.5],
@@ -729,12 +752,20 @@ file(WRITE "${FIXTURE_ROOT}/Scenes/stage2.json" [=[
       "type": "FaultIsolationPeerScript", "enabled": true
     }]
   }, {
-    "name": "Stage2Button", "id": 3002, "layer": 4,
+    "name": "Stage2Canvas", "id": 3102, "layer": 4,
     "active": true, "parentId": -1,
     "components": [{
       "type": "UICanvas", "enabled": true,
       "referenceResolution": [800.0, 600.0], "matchWidthOrHeight": 0.5, "sortingOrder": 0
     }, {
+      "type": "RectTransform", "enabled": true,
+      "anchorMin": [0.0, 0.0], "anchorMax": [1.0, 1.0], "pivot": [0.5, 0.5],
+      "anchoredPosition": [0.0, 0.0], "sizeDelta": [0.0, 0.0]
+    }]
+  }, {
+    "name": "Stage2Button", "id": 3002, "layer": 4,
+    "active": true, "parentId": 3102,
+    "components": [{
       "type": "RectTransform", "enabled": true,
       "anchorMin": [0.5, 0.1], "anchorMax": [0.5, 0.1], "pivot": [0.5, 0.5],
       "anchoredPosition": [0.0, 0.0], "sizeDelta": [320.0, 72.0]

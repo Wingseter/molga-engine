@@ -1189,3 +1189,80 @@ TEST_CASE("smoke click synthesis drives a primary click through ProcessFrame") {
     (void)f.Run({rightPress, rightRelease});
     CHECK(f.HighClicks() == 1);
 }
+
+// 캔버스 뿌리의 저작 rect는 뷰포트를 줄이지 않는다. 작은 버튼은 자식이어야 한다.
+TEST_CASE("smoke click points respect canvas roots and child button geometry") {
+    bool children = false;
+    SUBCASE("canvas-root buttons overlap despite disjoint authored rects") {}
+    SUBCASE("child buttons preserve disjoint authored rects") { children = true; }
+    UIFrameFixture f;
+    f.World().Clear();
+    int lowClicks = 0;
+    int highClicks = 0;
+    auto addCanvas = [&](unsigned int id, int order, float x, float y) {
+        auto* object = AddObject(f.World(), id, nullptr);
+        AddOffsetRect(*object, x, y, 100.0f, 60.0f);
+        auto* canvas = object->AddComponent<UICanvas>();
+        REQUIRE(canvas != nullptr);
+        canvas->SetScaleMode(UICanvasScaleMode::ConstantPixelSize);
+        canvas->SetSortingOrder(order);
+        return object;
+    };
+    auto* lowRoot = addCanvas(children ? 1101u : 1001u, 0, 20.0f, 20.0f);
+    auto* highRoot = addCanvas(children ? 1102u : 1002u, 1, 200.0f, 120.0f);
+    auto* low = lowRoot;
+    auto* high = highRoot;
+    if (children) {
+        low = AddObject(f.World(), 1001u, lowRoot);
+        high = AddObject(f.World(), 1002u, highRoot);
+        AddOffsetRect(*low, 20.0f, 20.0f, 100.0f, 60.0f);
+        AddOffsetRect(*high, 200.0f, 120.0f, 100.0f, 60.0f);
+    }
+    auto* lowButton = low->AddComponent<UIButton>();
+    auto* highButton = high->AddComponent<UIButton>();
+    REQUIRE(lowButton != nullptr);
+    REQUIRE(highButton != nullptr);
+    lowButton->SetOnClick([&] { ++lowClicks; });
+    highButton->SetOnClick([&] { ++highClicks; });
+    const auto n = f.BuildN();
+    REQUIRE(n != nullptr);
+    REQUIRE(n->hitTargets.size() == 2);
+    for (const auto& hit : n->hitTargets) {
+        const bool isLow = hit.target.objectId == 1001u;
+        CHECK((isLow || hit.target.objectId == 1002u));
+        CHECK(hit.logicalRect.x.Raw() == (children ? (isLow ? 20 : 200) : 0) * 64);
+        CHECK(hit.logicalRect.y.Raw() == (children ? (isLow ? 20 : 120) : 0) * 64);
+        CHECK(hit.logicalRect.width.Raw() == (children ? 100 : 640) * 64);
+        CHECK(hit.logicalRect.height.Raw() == (children ? 60 : 640) * 64);
+    }
+    const auto lp = molga::ui::SmokeClickPointForObject(*n, 1001u);
+    const auto hp = molga::ui::SmokeClickPointForObject(*n, 1002u);
+    REQUIRE(hp.has_value());
+    std::uint64_t sequence = 0;
+    auto click = [&](FixedPoint point) {
+        for (const bool down : {true, false}) {
+            auto input = f.Frame({molga::ui::MakeSyntheticPrimaryButtonEvent(
+                ++sequence, kSurfaceWindow, point, down)});
+            // 숨겨진 스모크 창과 같이 씨앗도 native focus도 없이 누르고 놓는다.
+            input.nativeWindowFocusedAtBatchStart = false;
+            (void)f.Process(input);
+        }
+    };
+    if (children) {
+        REQUIRE(lp.has_value());
+        CHECK(lp->x.Raw() == 70 * 64);
+        CHECK(lp->y.Raw() == 50 * 64);
+        CHECK(hp->x.Raw() == 250 * 64);
+        CHECK(hp->y.Raw() == 150 * 64);
+        click(*lp);
+        CHECK(lowClicks == 1);
+        CHECK(highClicks == 0);
+    } else {
+        CHECK_FALSE(lp.has_value());
+        CHECK(hp->x.Raw() == 320 * 64);
+        CHECK(hp->y.Raw() == 320 * 64);
+    }
+    click(*hp);
+    CHECK(highClicks == 1);
+    CHECK(lowClicks == (children ? 1 : 0));
+}
