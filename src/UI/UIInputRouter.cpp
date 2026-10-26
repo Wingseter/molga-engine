@@ -128,6 +128,21 @@ bool IsPrimaryPointerButton(const UIInputEvent& event) noexcept {
            event.control == static_cast<std::uint32_t>(Input::MouseButton::Left);
 }
 
+// ── Task 13.2 D7: 포커스된 Button의 활성화 조작 ─────────────────────────────
+// 반복이 아닌 Enter/Space 누름, 또는 South 누름. 키패드 Enter, 놓기, 반복, 축은 아니다.
+// 방향 키/D-pad는 UIFocusSystem의 내비게이션 몫이라 여기와 겹치지 않는다.
+bool IsFocusedActivationEvent(const UIInputEvent& event) noexcept {
+    if (!event.active) return false;
+    if (event.kind == UIInputEventKind::Key) {
+        if (event.keyRepeat) return false;
+        const auto key = static_cast<Input::KeyCode>(event.control);
+        return key == Input::KeyCode::Enter || key == Input::KeyCode::Space;
+    }
+    return event.kind == UIInputEventKind::GamepadButton &&
+           event.control ==
+               static_cast<std::uint32_t>(Input::GamepadButton::South);
+}
+
 TextDiagnostic MakeReferenceInvalid(const char* message,
                                     const char* remediation,
                                     unsigned int sceneObjectId) {
@@ -436,7 +451,22 @@ PlannedUIEvent UIInputRouter::PlanNext(const UISnapshot& n,
             if (!projected.focused) return plan;
             const UIHitTargetSnapshot* route =
                 RouteForFocusTarget(n, *projected.focused);
-            if (route) FreezeRoute(plan, *route);
+            if (route) {
+                FreezeRoute(plan, *route);
+                // 활성화 자격은 N과 투사 상태만으로 지금 얼린다. 항 하나하나가 필요하다:
+                // 경로로 닿는 Button이라는 것만으로는 그 Button이 포커스된 요소라는
+                // 증거가 아니고(형제 selectable), 텍스트 입력 경로의 Enter/Space는
+                // 편집 몫이며, 창 포커스가 없는 배치는 키보드를 받지 않는다.
+                plan.focusedActivationFromSnapshotN =
+                    route->interactable &&
+                    route->focusTarget.has_value() &&
+                    route->focusTarget->runtimeTarget == route->target &&
+                    !route->textInputTarget.has_value() &&
+                    route->target.componentRuntimeTypeId ==
+                        ComponentTypeID::Get<UIButton>() &&
+                    projected.nativeWindowFocused &&
+                    IsFocusedActivationEvent(event);
+            }
             return plan;
         }
 
@@ -669,7 +699,24 @@ UIEventHandlerResult UIInputRouter::HandleEvent(
             break;
         }
         case UIInputEventKind::Key:
-        case UIInputEventKind::GamepadButton:
+        case UIInputEventKind::GamepadButton: {
+            // 얼린 자격과 다시 해석한 Button이 모두 있을 때만 클릭이다. 살아 있는
+            // 포커스나 UIButton::IsInteractable은 보지 않는다 — 권위는 N이다.
+            if (!planned.focusedActivationFromSnapshotN || !button) {
+                result.callbackDelivered = true;
+                break;
+            }
+            // 포인터 누름/캡처/hover는 지어내지 않는다. 클릭 가장자리만 세운다.
+            UISurfaceInteractionState next = table.SurfaceOrEmpty(key);
+            next.buttons[id].clickedThisFrame = true;
+            // 의미 세대 소진 등으로 저장하지 못하면 콜백도 없다.
+            if (!commit(std::move(next), id.objectId)) break;
+            result.actionMask = UIEventActionBit(UIEventAction::Click);
+            result.consumed = true;
+            result.callbackDelivered = true;
+            invokeClick = true;
+            break;
+        }
         case UIInputEventKind::GamepadAxis:
         case UIInputEventKind::Scroll:
         case UIInputEventKind::TextEditing:

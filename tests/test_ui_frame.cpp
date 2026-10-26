@@ -907,6 +907,33 @@ TEST_CASE("the planning state is seeded from the surface table") {
     CHECK(key.dispatches[0].runtimeTarget == f.BIdentity());
 }
 
+// Task 13.2 H10 (D7=A, B3): ProcessFrame 경로의 키보드 활성화는 라우터가 얼린 자격만 따른다.
+// 게시된 N에서 B의 포커스 대상은 형제 UISelectable이고 동작 대상은 UIButton이므로, 포커스가
+// B에 있어도 Enter/Space는 B를 클릭하지 않고 전달만 된다. 동일성 항을 빼면 여기서 클릭이 난다.
+TEST_CASE("keyboard activation through ProcessFrame follows the frozen published route") {
+    UIFrameFixture f;
+    (void)f.Run({UIFrameFixture::Down(1, UIFrameFixture::OnB()),
+                 UIFrameFixture::Up(2, UIFrameFixture::OnB())});
+    REQUIRE(f.BClicks() == 1);
+    REQUIRE(f.Focused() == f.BSelectableIdentity());
+
+    const UIFrameResult enter = f.Run({UIFrameFixture::KeyDown(3, Input::KeyCode::Enter),
+                                       UIFrameFixture::KeyDown(4, Input::KeyCode::Space)});
+    REQUIRE(enter.dispatches.size() == 2);
+    for (const auto& dispatch : enter.dispatches) {
+        CHECK(dispatch.runtimeTarget == f.BIdentity());
+        CHECK(dispatch.delivered);
+        CHECK((dispatch.actionMask & UIEventActionBit(UIEventAction::Click)) == 0);
+    }
+    CHECK(f.BClicks() == 1);
+
+    // 거짓 네이티브 포커스 씨앗으로 시작한 배치도 같다.
+    UIFrameInput unfocused = f.Frame({UIFrameFixture::KeyDown(5, Input::KeyCode::Enter)});
+    unfocused.nativeWindowFocusedAtBatchStart = false;
+    (void)f.Process(unfocused);
+    CHECK(f.BClicks() == 1);
+}
+
 TEST_CASE("clickedThisFrame is cleared at the next frame start without a visible change") {
     UIFrameFixture f;
     (void)f.Run({UIFrameFixture::Down(1, UIFrameFixture::OnHigh()),

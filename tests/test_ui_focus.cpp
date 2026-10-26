@@ -1327,3 +1327,315 @@ TEST_CASE("a stale focus reference is reported once per fact and again after the
                                         "ui.focus") == 2);
     }
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Task 13.2 H10 (D7=A, B3): 포커스된 Button의 키보드/게임패드 활성화. 클릭 콜백의 권위는
+// 라우터 하나이고, 자격은 스냅샷 N/투사 상태에서만 얼린다: 상호작용 가능한 경로, 얼린 포커스
+// 대상이 동작 대상과 **같은** Button, 텍스트 입력 대상 없음, 네이티브 창 포커스, 반복이 아닌
+// Enter/Space/South 누름. 그중 하나라도 빠지면 클릭이 없다.
+//
+// UILayoutSystem이 게시하는 기록에서 포커스 대상은 언제나 UISelectable이므로 동작 대상
+// (UIButton)과 같을 수 없다. 그래서 양성 행은 계획서가 정한 대로 두 대상이 모두 Button인
+// 손으로 고친 스냅샷 N을 쓰고, 게시된 그대로의 스냅샷은 형제 selectable 음성 행이 된다.
+// ═══════════════════════════════════════════════════════════════════════════
+namespace {
+
+// 게시된 N의 복사본에서 Button 경로마다 얼린 포커스 대상을 그 Button 자신으로 바꾼다.
+// 자동 내비게이션 후보도 이 값을 쓰므로 같은 배치의 이동 목적지도 Button이 된다.
+UISnapshot ButtonFocusSnapshot(UIFocusFixture& f, bool withTextInput = false) {
+    UISnapshot copy = *f.Snapshot();
+    const std::size_t buttonType = ComponentTypeID::Get<UIButton>();
+    std::size_t rewritten = 0;
+    for (auto& hit : copy.hitTargets) {
+        if (hit.target.componentRuntimeTypeId != buttonType || !hit.focusTarget) continue;
+        hit.focusTarget = molga::ui::UIFrozenTarget{hit.target, hit.canonicalTarget};
+        if (withTextInput) {
+            hit.textInputTarget = molga::ui::UIFrozenTarget{hit.target, hit.canonicalTarget};
+        }
+        ++rewritten;
+    }
+    REQUIRE(rewritten >= 5U);
+    return copy;
+}
+
+molga::ui::UIHitTargetSnapshot& HitFor(UISnapshot& n, const UIRuntimeTargetIdentity& target) {
+    for (auto& hit : n.hitTargets) {
+        if (hit.target == target) return hit;
+    }
+    FAIL("no hit record for the target");
+    return n.hitTargets.front();
+}
+
+// 포커스를 그 Button에 둔 투사 상태.
+UIPlanningState ButtonFocusedState(UIFocusFixture& f, unsigned int id) {
+    UIPlanningState state = f.InitialPlanningState();
+    state.focused = f.ButtonIdentity(id);
+    return state;
+}
+
+UIInputEvent Repeated(UIInputEvent event) {
+    event.keyRepeat = true;
+    return event;
+}
+
+}  // namespace
+
+TEST_CASE("Enter, Space and South down click the focused Button once through the router") {
+    UIFocusFixture f;
+    int clicks = 0;
+    f.ButtonOf(kCenterId).SetOnClick([&clicks]() { ++clicks; });
+    const UISnapshot n = ButtonFocusSnapshot(f);
+    const auto center = f.ButtonIdentity(kCenterId);
+
+    std::size_t row = 0;
+    for (const UIInputEvent& event :
+         {f.KeyEvent(Input::KeyCode::Enter), f.KeyEvent(Input::KeyCode::Space),
+          f.PadButton(Input::GamepadButton::South)}) {
+        CAPTURE(row++);
+        UIPlanningState state = ButtonFocusedState(f, kCenterId);
+        const PlannedUIEvent plan = f.PlanOn(n, state, event);
+        REQUIRE(plan.focusedActivationFromSnapshotN);
+        const int before = clicks;
+        const auto sent = f.DispatchOn(n, plan);
+        CHECK(clicks == before + 1);
+        CHECK(sent.inputMerge == UIEventMergeStatus::Merged);
+        CHECK(sent.focusMerge == UIEventMergeStatus::Merged);
+        CHECK(sent.input.actionMask == UIEventActionBit(UIEventAction::Click));
+        CHECK(sent.input.consumed);
+        CHECK(sent.input.callbackDelivered);
+        CHECK(sent.record.runtimeTarget == center);
+        CHECK((sent.record.actionMask & UIEventActionBit(UIEventAction::Click)) != 0);
+        CHECK(f.ButtonOf(kCenterId).WasClickedThisFrame());
+        // 포인터 눌림/캡처/hover를 지어내지 않는다.
+        CHECK_FALSE(f.ButtonOf(kCenterId).IsPressed());
+        CHECK_FALSE(f.Surface().pointerCapture.has_value());
+        CHECK_FALSE(f.Surface().hovered.has_value());
+        // 클릭 가장자리는 다음 프레임 시작에 지워진다.
+        UIInteractionStateTable::Get().ClearClickedThisFrame(f.Key());
+        CHECK_FALSE(f.ButtonOf(kCenterId).WasClickedThisFrame());
+    }
+    CHECK(clicks == 3);
+    CHECK(f.Diagnostics().Total() == 0);
+}
+
+TEST_CASE("key up, repeat, other controls and axes never activate the focused Button") {
+    UIFocusFixture f;
+    int clicks = 0;
+    f.ButtonOf(kCenterId).SetOnClick([&clicks]() { ++clicks; });
+    const UISnapshot n = ButtonFocusSnapshot(f);
+
+    std::size_t row = 0;
+    for (const UIInputEvent& event :
+         {f.KeyEvent(Input::KeyCode::Enter, false), f.KeyEvent(Input::KeyCode::Space, false),
+          Repeated(f.KeyEvent(Input::KeyCode::Enter)), Repeated(f.KeyEvent(Input::KeyCode::Space)),
+          f.KeyEvent(Input::KeyCode::KeypadEnter), f.KeyEvent(Input::KeyCode::A),
+          f.KeyEvent(Input::KeyCode::Escape), f.PadButton(Input::GamepadButton::South, false),
+          f.PadButton(Input::GamepadButton::East), f.PadButton(Input::GamepadButton::Start),
+          f.PadAxis(Input::GamepadAxis::LeftX, 64), f.PadAxis(Input::GamepadAxis::RightTrigger, 64)}) {
+        CAPTURE(row++);
+        UIPlanningState state = ButtonFocusedState(f, kCenterId);
+        const PlannedUIEvent plan = f.PlanOn(n, state, event);
+        CHECK_FALSE(plan.focusedActivationFromSnapshotN);
+        const auto sent = f.DispatchOn(n, plan);
+        CHECK(sent.input.actionMask == 0);
+        CHECK_FALSE(sent.input.consumed);
+    }
+    CHECK(clicks == 0);
+    CHECK_FALSE(f.ButtonOf(kCenterId).WasClickedThisFrame());
+}
+
+TEST_CASE("every eligibility term is required for focused activation") {
+    UIFocusFixture f;
+    int clicks = 0;
+    f.ButtonOf(kCenterId).SetOnClick([&clicks]() { ++clicks; });
+    const auto center = f.ButtonIdentity(kCenterId);
+
+    SUBCASE("a sibling selectable focus target does not activate the Button") {
+        // 게시된 그대로의 N: 동작 대상은 Button, 얼린 포커스 대상은 형제 UISelectable이다.
+        f.FocusByPointer(kCenterId);
+        clicks = 0;
+        UIPlanningState state = f.InitialPlanningState();
+        state.focused = f.SelectableIdentity(kCenterId);
+        const PlannedUIEvent plan =
+            f.PlanOn(*f.Snapshot(), state, f.KeyEvent(Input::KeyCode::Enter));
+        REQUIRE(plan.targetFromSnapshotN == center);
+        CHECK_FALSE(plan.focusedActivationFromSnapshotN);
+        CHECK(f.DispatchOn(*f.Snapshot(), plan).input.actionMask == 0);
+    }
+    SUBCASE("a focus target naming another component on the route does not activate") {
+        UISnapshot n = ButtonFocusSnapshot(f);
+        auto& hit = HitFor(n, center);
+        hit.focusTarget->runtimeTarget = f.SelectableIdentity(kCenterId);
+        UIPlanningState state = f.InitialPlanningState();
+        state.focused = f.SelectableIdentity(kCenterId);
+        const PlannedUIEvent plan = f.PlanOn(n, state, f.KeyEvent(Input::KeyCode::Enter));
+        REQUIRE(plan.targetFromSnapshotN == center);
+        CHECK_FALSE(plan.focusedActivationFromSnapshotN);
+        CHECK(f.DispatchOn(n, plan).input.actionMask == 0);
+    }
+    SUBCASE("a route with a text input target keeps Enter and Space for editing") {
+        const UISnapshot n = ButtonFocusSnapshot(f, /*withTextInput=*/true);
+        for (const auto key : {Input::KeyCode::Enter, Input::KeyCode::Space}) {
+            UIPlanningState state = ButtonFocusedState(f, kCenterId);
+            const PlannedUIEvent plan = f.PlanOn(n, state, f.KeyEvent(key));
+            REQUIRE(plan.targetFromSnapshotN == center);
+            CHECK_FALSE(plan.focusedActivationFromSnapshotN);
+            CHECK(f.DispatchOn(n, plan).input.actionMask == 0);
+        }
+    }
+    SUBCASE("a route snapshot N marks non-interactable does not activate") {
+        UISnapshot n = ButtonFocusSnapshot(f);
+        HitFor(n, center).interactable = false;
+        UIPlanningState state = ButtonFocusedState(f, kCenterId);
+        const PlannedUIEvent plan = f.PlanOn(n, state, f.KeyEvent(Input::KeyCode::Enter));
+        CHECK_FALSE(plan.focusedActivationFromSnapshotN);
+        (void)f.DispatchOn(n, plan);
+    }
+    SUBCASE("a non-Button action target does not activate") {
+        UISnapshot n = ButtonFocusSnapshot(f);
+        auto& hit = HitFor(n, center);
+        // 동작 대상과 포커스 대상이 같지만 Button이 아닌 경로(UISelectable 자신).
+        const auto selectable = f.SelectableIdentity(kCenterId);
+        hit.target = selectable;
+        hit.focusTarget->runtimeTarget = selectable;
+        UIPlanningState state = f.InitialPlanningState();
+        state.focused = selectable;
+        const PlannedUIEvent plan = f.PlanOn(n, state, f.KeyEvent(Input::KeyCode::Enter));
+        REQUIRE(plan.targetFromSnapshotN == selectable);
+        CHECK_FALSE(plan.focusedActivationFromSnapshotN);
+    }
+    SUBCASE("no projected focus routes nothing") {
+        const UISnapshot n = ButtonFocusSnapshot(f);
+        UIPlanningState state = f.InitialPlanningState();
+        const PlannedUIEvent plan = f.PlanOn(n, state, f.KeyEvent(Input::KeyCode::Enter));
+        CHECK_FALSE(plan.targetFromSnapshotN.has_value());
+        CHECK_FALSE(plan.focusedActivationFromSnapshotN);
+        (void)f.DispatchOn(n, plan);
+    }
+    SUBCASE("a native-unfocused seed suppresses activation") {
+        // Game View의 포커스 접미사가 앞선 WindowFocus(true)를 버리면 배치는 거짓 씨앗으로
+        // 시작한다. 그 배치의 키보드 활성화는 억제된다(참 씨앗을 지어내지 않는다).
+        const UISnapshot n = ButtonFocusSnapshot(f);
+        UIPlanningState state = ButtonFocusedState(f, kCenterId);
+        state.nativeWindowFocused = false;
+        const PlannedUIEvent plan = f.PlanOn(n, state, f.KeyEvent(Input::KeyCode::Enter));
+        REQUIRE(plan.targetFromSnapshotN == center);
+        CHECK_FALSE(plan.focusedActivationFromSnapshotN);
+        CHECK(f.DispatchOn(n, plan).input.actionMask == 0);
+    }
+    SUBCASE("a native focus loss earlier in the batch suppresses activation") {
+        const UISnapshot n = ButtonFocusSnapshot(f);
+        UIPlanningState state = ButtonFocusedState(f, kCenterId);
+        (void)f.PlanOn(n, state, f.WindowFocus(false));
+        const PlannedUIEvent plan = f.PlanOn(n, state, f.KeyEvent(Input::KeyCode::Enter));
+        CHECK_FALSE(plan.focusedActivationFromSnapshotN);
+        (void)f.DispatchOn(n, plan);
+    }
+    SUBCASE("a foreign-window key does not activate this surface") {
+        const UISnapshot n = ButtonFocusSnapshot(f);
+        UIPlanningState state = ButtonFocusedState(f, kCenterId);
+        const PlannedUIEvent plan =
+            f.PlanOn(n, state, f.KeyEvent(Input::KeyCode::Enter, true, kDetachedWindow));
+        CHECK_FALSE(plan.surfaceEligible);
+        CHECK_FALSE(plan.focusedActivationFromSnapshotN);
+        (void)f.DispatchOn(n, plan);
+    }
+    CHECK(clicks == 0);
+}
+
+TEST_CASE("same-batch navigation activates the projected destination, never retargeting earlier plans") {
+    UIFocusFixture f;
+    int leftClicks = 0;
+    int centerClicks = 0;
+    f.ButtonOf(kLeftId).SetOnClick([&leftClicks]() { ++leftClicks; });
+    f.ButtonOf(kCenterId).SetOnClick([&centerClicks]() { ++centerClicks; });
+    const UISnapshot n = ButtonFocusSnapshot(f);
+    UIPlanningState state = ButtonFocusedState(f, kLeftId);
+
+    // 한 배치: Enter(왼쪽) -> 오른쪽 이동 -> Enter(가운데). 계획을 모두 먼저 얼린다.
+    const PlannedUIEvent first = f.PlanOn(n, state, f.KeyEvent(Input::KeyCode::Enter));
+    const PlannedUIEvent move = f.PlanOn(n, state, f.KeyRight());
+    const PlannedUIEvent second = f.PlanOn(n, state, f.KeyEvent(Input::KeyCode::Enter));
+    REQUIRE(move.focusDestinationFromSnapshotN.has_value());
+    CHECK(move.focusDestinationFromSnapshotN->runtimeTarget == f.ButtonIdentity(kCenterId));
+    CHECK(first.targetFromSnapshotN == f.ButtonIdentity(kLeftId));
+    CHECK(second.targetFromSnapshotN == f.ButtonIdentity(kCenterId));
+    REQUIRE(first.focusedActivationFromSnapshotN);
+    REQUIRE(second.focusedActivationFromSnapshotN);
+
+    (void)f.DispatchOn(n, first);
+    (void)f.DispatchOn(n, move);
+    (void)f.DispatchOn(n, second);
+    CHECK(leftClicks == 1);
+    CHECK(centerClicks == 1);
+}
+
+TEST_CASE("focused activation resolves the frozen identity and calls back last, once") {
+    UIFocusFixture f;
+    const UISnapshot n = ButtonFocusSnapshot(f);
+    const auto center = f.ButtonIdentity(kCenterId);
+
+    SUBCASE("a replaced Button is neither clicked nor retargeted") {
+        int clicks = 0;
+        UIPlanningState state = ButtonFocusedState(f, kCenterId);
+        const PlannedUIEvent plan = f.PlanOn(n, state, f.KeyEvent(Input::KeyCode::Enter));
+        REQUIRE(plan.focusedActivationFromSnapshotN);
+        f.Object(kCenterId).RemoveComponent<UIButton>();
+        auto* replacement = f.Object(kCenterId).AddComponent<UIButton>();
+        REQUIRE(replacement != nullptr);
+        replacement->SetOnClick([&clicks]() { ++clicks; });
+        REQUIRE(f.ButtonIdentity(kCenterId) != center);
+        const auto sent = f.DispatchOn(n, plan);
+        CHECK(clicks == 0);
+        CHECK(sent.input.actionMask == 0);
+        CHECK(f.Diagnostics().CountFrom(TextDiagnosticCode::ReferenceInvalid, "ui.input") == 1);
+    }
+    SUBCASE("the callback may delete its own component") {
+        int clicks = 0;
+        f.ButtonOf(kCenterId).SetOnClick([&]() {
+            ++clicks;
+            f.Object(kCenterId).RemoveComponent<UIButton>();
+        });
+        UIPlanningState state = ButtonFocusedState(f, kCenterId);
+        const PlannedUIEvent plan = f.PlanOn(n, state, f.KeyEvent(Input::KeyCode::Enter));
+        REQUIRE(plan.focusedActivationFromSnapshotN);
+        const auto sent = f.DispatchOn(n, plan);
+        CHECK(clicks == 1);
+        CHECK(sent.input.actionMask == UIEventActionBit(UIEventAction::Click));
+        CHECK(f.Object(kCenterId).GetComponent<UIButton>() == nullptr);
+    }
+    SUBCASE("a semantic clock failure suppresses the callback") {
+        int clicks = 0;
+        f.ButtonOf(kCenterId).SetOnClick([&clicks]() { ++clicks; });
+        UIPlanningState state = ButtonFocusedState(f, kCenterId);
+        const PlannedUIEvent plan = f.PlanOn(n, state, f.KeyEvent(Input::KeyCode::Enter));
+        REQUIRE(plan.focusedActivationFromSnapshotN);
+        {
+            molga::ui::ScopedUIRuntimeGenerationForTesting guard(
+                molga::ui::UIRuntimeGenerationKind::SemanticDirty, UINT64_MAX);
+            const auto sent = f.DispatchOn(n, plan);
+            CHECK(sent.input.actionMask == 0);
+            CHECK_FALSE(sent.input.callbackDelivered);
+        }
+        CHECK(clicks == 0);
+        CHECK_FALSE(f.ButtonOf(kCenterId).WasClickedThisFrame());
+        CHECK(f.Diagnostics().CountSeverity(molga::text::TextSeverity::Blocker) == 1);
+    }
+    SUBCASE("a pointer capture held elsewhere is left unchanged") {
+        int clicks = 0;
+        f.ButtonOf(kCenterId).SetOnClick([&clicks]() { ++clicks; });
+        // 왼쪽을 누른 채(캡처) 가운데에 키보드 활성화.
+        REQUIRE(f.Send(f.PointerDown(f.CenterOf(kLeftId))).inputMerge ==
+                UIEventMergeStatus::Merged);
+        const auto capture = f.Surface().pointerCapture;
+        REQUIRE(capture == f.ButtonIdentity(kLeftId));
+        UIPlanningState state = ButtonFocusedState(f, kCenterId);
+        const PlannedUIEvent plan = f.PlanOn(n, state, f.KeyEvent(Input::KeyCode::Enter));
+        REQUIRE(plan.focusedActivationFromSnapshotN);
+        (void)f.DispatchOn(n, plan);
+        CHECK(clicks == 1);
+        CHECK(f.Surface().pointerCapture == capture);
+        CHECK(f.ButtonOf(kLeftId).IsPressed());
+        CHECK_FALSE(f.ButtonOf(kCenterId).IsPressed());
+    }
+}

@@ -118,6 +118,10 @@ struct PlannedUIEvent {
     // 캡처된 이동과 그냥 hover 이동은 같은 모양의 경로를 얼리므로, 드래그 스크롤과
     // hover 정리를 가르려면 계획 자신이 말해야 한다. 값만 담고 동작은 없다.
     bool capturedPointerFromSnapshotN = false;
+    // 이 키/게임패드 누름이 스냅샷 N/투사 상태에서 포커스된 Button의 활성화 자격을 얻었는가
+    // (13.2 D7). 살아 있는 포커스를 발송 때 다시 보지 않으려고 자격을 얼린다 — 같은 배치의
+    // 뒤 이동이 앞 계획의 대상을 바꾸지 못한다.
+    bool focusedActivationFromSnapshotN = false;
 
     // 원본과 호환되는 동작 대상 필드.
     std::optional<UIRuntimeTargetIdentity> targetFromSnapshotN;
