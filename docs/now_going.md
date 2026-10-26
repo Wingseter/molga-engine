@@ -1,8 +1,8 @@
 # Molga Engine - 프로젝트 현황
 
 > 갱신일: **2026-10-26**
-> 확인 기준: branch `task-13.1-text-input-arbiter`(`system_manage` `e36b5fb`에서 분기), Task 13.1 커밋 **`cf7032a`**·**`f184fdd`**. 이전 기준: `fbfe841`까지 `origin/system_manage`에 push됨(`3ecbdaf`, 2026-10-26 확인).
-> 검증 환경: **macOS arm64 / Metal**, Debug·Release·ASan·UBSan 전체 suite 각각 **111/111 통과**. 아래 Linux 기록은 이전 실행의 이력이다.
+> 확인 기준: branch `task-13.1-text-input-arbiter`(`system_manage` `e36b5fb`에서 분기). Task 13.1 `cf7032a`·`f184fdd`, Task 13.2 `6a7b24e`…`0902147`. 이전 기준: `fbfe841`까지 `origin/system_manage`에 push됨(`3ecbdaf`). 이 브랜치는 아직 push하지 않았다.
+> 검증 환경: **macOS arm64 / Metal**. Task 13.2 기준 Debug·Release 전체 suite 각각 **113/113**, ASan·UBSan은 §8.1의 13개 대상 13/13(2026-10-27). 아래 Linux 기록은 이전 실행의 이력이다.
 > 이 문서는 진행 상태와 재개 지점의 요약이다. 승인된 설계와 실행 하위 계획을 대체하지 않는다.
 
 ## 현재 위치와 즉시 재개 지점
@@ -14,11 +14,18 @@
 에디터 Game View와 standalone runtime의 UI 입력은 이제 이 하나의 순서 있는 루프를 지나며,
 레거시 `ProcessInput` 경로는 삭제됐다.
 
-**현재 위치: Task 13.1(플랫폼 독립·멱등 per-window 텍스트 입력 arbiter) 구현·검토 완료(2026-10-26),
-branch `task-13.1-text-input-arbiter`(`cf7032a` 기능, `f184fdd` 테스트 보강).** 다음은 Task 13.2(EngineHost의
-단일 native 이벤트 벡터와 arbiter 소유)다. 그 뒤 13.3 → Milestone 14 → 저작·마이그레이션(05) → 패키징(06) →
-qualification(07) 순서로 진행한다. 13.1의 결정(Q1–Q7)·편차·이월 항목은 하위 계획 04의
-`Implementation record — Task 13.1 (2026-10-26)`과 `execution/13.1-*.md`에 있다.
+**현재 위치: Task 13.2(EngineHost의 단일 순서 native 이벤트 벡터와 arbiter 소유) 구현·검토 완료(2026-10-27).**
+13.1(`cf7032a` `f184fdd`)과 13.2(`6a7b24e`…`0902147`)가 branch `task-13.1-text-input-arbiter`에 있다. 다음은
+Task 13.3(엔진 소유 ImGui bridge가 arbiter를 따르게 하기)이다. 그 실행 계획은 Opus 계획 검토를 거쳐 확정돼 있고
+([`execution/13.3-imgui-bridge-arbiter.md`](superpowers/plans/2026-08-20-ui-text/execution/13.3-imgui-bridge-arbiter.md)),
+구현은 아직 시작하지 않았다. 그 뒤 Milestone 14 → 저작·마이그레이션(05) → 패키징(06) → qualification(07) 순서다.
+13.2의 결정 D1–D10, 오케스트레이터의 D7 수정, 편차, 이월 항목은 하위 계획 04의
+`Implementation record — Task 13.2`와 `execution/13.2-*.md`에 있다.
+
+**13.2 이후 알아 둘 것.** 텍스트 이벤트는 이제 ingest 때 소유자 도장을 받는다. 그러나 production 코드에 arbiter
+소유자 요청자가 아직 없고(D1), upstream ImGui 백엔드가 여전히 SDL 텍스트 입력을 직접 켜고 끈다. "SDL 텍스트
+생명주기 호출자가 하나뿐"이라는 전역 조건은 13.3이 닫는다. 포커스된 Button은 Enter/Space/게임패드 South 누름으로
+클릭된다. 단, 반복 키는 제외하고, 같은 오브젝트의 UISelectable에 포커스가 있을 때만이다(D7 수정).
 
 Task 12.3은 `e93c2a8`…`ee0c8da`에 구현됐으나, macOS 전체 검증에서 smoke 회귀를 확인했다.
 `4cbbf0d` 및 `c289455`에서는 통과하고 바로 다음 `981243f`부터 runtime exit 4로 실패했다.
@@ -75,7 +82,8 @@ signing/notarization, Intel/Universal 2, Linux, Windows, older-macOS qualificati
 | 04 · Task 12.2 | identity 기반 포커스·캡처·탐색·단일 이벤트 스크롤 | 반영됨(2026-10-18). `7f57c71` `1717f46` `7aaf24d` `17263ee` `58f0b8c` `f1a5667` `b9c0444` `6c8431d`. 실제 프레임 경로 연결은 12.3 |
 | 04 · Task 12.3 | `UISystem::ProcessFrame`과 실제 입력 경로 통합 | 반영됨. `fbfe841` smoke fixture 후속 수정·네 프리셋 111/111 검증 완료, Opus 구현 검토 승인(2026-10-25), system_manage fast-forward·push 완료. Milestone 13 미착수 |
 | 04 · Task 13.1 | 플랫폼 독립 텍스트 입력 arbiter(소유자 토큰·전이 값·전역 세대 할당기, SDL 호출 없음) | 반영됨(2026-10-26). `cf7032a` `f184fdd`. debug·release 전체 112/112, asan·ubsan 대상 통과, 테스트 23케이스/802단언 |
-| 04 · Milestone 13–14 (13.2 이후) | native event/ImGui 연결, 텍스트 편집·표시, 내부 접근성 트리 | 후속 작업 |
+| 04 · Task 13.2 | host 단일 순서 native 벡터, 도장, SDL 어댑터(점↔픽셀), 순방향 IME 매핑, 포커스 Button 활성화 | 반영됨(2026-10-27). `6a7b24e`…`0902147`. debug·release 113/113, asan·ubsan 13/13, 변이 43개 전부 kill |
+| 04 · Milestone 13–14 (13.3 이후) | ImGui bridge, 텍스트 편집·표시, 내부 접근성 트리 | 13.3 계획 확정, 구현 미착수 |
 | 05 · Milestone 15 | UI/Text 에디터 저작과 명시적 legacy migration | 후속 작업 |
 | 06 · Milestone 16–17 | macOS resource-root·font/dependency 검증·패키징 정책 | 후속 작업 |
 | 07 · Milestone 18 | editor/runtime/copied app 일치, 성능·최종 qualification | 후속 작업 |
@@ -246,7 +254,7 @@ macOS 등 display가 있는 환경에서만 확인할 수 있는 항목(실제 G
 - **Q5** `UIFixedTickClock`은 호출당 16 tick(0.25초) 상한. 초과분은 버리고 carry = total % Step. 권위 문서(상한 없음)와 다른, 사용자가 승인한 편차.
 - **Q6** Game View에서 포커스를 만든 클릭을 UI에 전달한다(옛 느낌): 패널이 포커스가 없고 직전 프레임에 ImGui가 이미지 hover를 보고했다면, 첫 주 버튼 press와 그 뒤 이벤트를 전달하고 그 앞은 버린다. 같은 프레임에 ImGui가 포커스를 확인하지 않으면 기존 `LoseInputFocus` 경로가 capture를 풀어 뒤 배치의 release가 클릭이 되지 않는다(같은 배치 안의 press+release는 ImGui 판정 전에 발송된다).
 
-### 4. 후속 작업: Milestone 13 — 13.1 완료, 다음 13.2 → 13.3
+### 4. 후속 작업: Milestone 13 — 13.1·13.2 완료, 다음 13.3
 
 Opus 구현 검토·수정 커밋 `fbfe841`·`system_manage` fast-forward·`origin/system_manage` push(`3ecbdaf`)를 마쳤다.
 Milestone 13 착수 지시를 받은 뒤 하위 계획 04의 `Task 13.1`(플랫폼 독립 per-window 텍스트 입력 arbiter)부터 시작한다. 12.3이 미리 구현한 부분을

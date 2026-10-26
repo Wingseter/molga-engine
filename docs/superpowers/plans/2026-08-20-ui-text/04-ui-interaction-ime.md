@@ -2854,7 +2854,117 @@ Source gates:
   git commit -m "feat: ingest one ordered native input stream"
   ```
 
+#### Implementation record — Task 13.2 (2026-10-26/27)
+
+Orchestrated as plan → plan review → implementation → implementation review:
+- **Execution plan:** [`execution/13.2-host-native-event-vector.md`](execution/13.2-host-native-event-vector.md),
+  by gpt-6-astra, standing in for Fable 5.1.
+- **Plan review:** [`execution/13.2-plan-review.md`](execution/13.2-plan-review.md), by Opus 5.5. Approved with
+  changes; blocking items B1–B5 were folded into the plan.
+- **Implementation:** Opus 5.5. A subagent did Slices B–F and stopped on a spend limit. The orchestrating session
+  (Opus 5.5) then did the D7 fix, Slice G and the review fixes.
+- **Implementation review:**
+  [`execution/13.2-implementation-review.md`](execution/13.2-implementation-review.md), by gpt-6-astra.
+
+| Commit | Content |
+|---|---|
+| `298a2b3` | Execution plan and plan review |
+| `6a7b24e` | Slice B: `SdlTextInputPlatform`, the checked SDL adapter (D4: physical pixels → window points, inclusive cursor `0..width`); `TextInputArbiter::OnWindowDestroyed` (D5, erase only); escalation-safe `LoggerTextDiagnosticSink` (D6) |
+| `da60e98` | Slice C: the host owns one platform and one arbiter; `EngineInit(config, sink)` at every caller (editor, runtime, six host tests, retirement probe); `EngineHost::TextInput()` |
+| `89aa8c1` | Slice D: one stamped ingest stream. Order: translate → stamp → focus-loss transition → destroy erase → two-argument observer → Input → append. Also: every event gets metadata (D2), sequence reserved before dequeue (D3), B1 assertion replacements, ImGui observer migration |
+| `321a311` | Slice E: UI payload carries text, transition and `keyRepeat`; shared forward geometry `CanvasRectToWindowPixels` / `CanvasCursorXToWindowPixel` (D9) |
+| `2bc36d4` | Slice F: focused Enter/Space/South activation through the router (D7, as planned) |
+| `69297c0` | D7 amendment: activation requires a `UISelectable` on the same object and world generation, not identity equality |
+| `87381d9` | Mutation gap: the forward mapping ignores the visible clip on its minimum edge too |
+| `0902147` | Implementation review B1: release aggregate input exactly once on exhaustion (`Input::ReleaseWindow`, `ReleaseAllCountForTesting`), plus tests for six of the reviewer's seven uncovered-mutation candidates |
+| (this commit) | This record, the implementation review, the D7 amendment in the execution plan, `docs/now_going.md`, and the 13.3 plan with its review |
+
+**Decisions (orchestrator, 2026-10-26).** D1–D10 are in the execution plan §10. One change was made during
+implementation:
+- **D7 amendment.** The plan's term `focusTarget.runtimeTarget == route.target` is unreachable for layout-published
+  records. `UILayoutSystem` sets the action target to the object's `UIButton` and the focus target only from the same
+  object's `UISelectable`. As landed in `2bc36d4`, focused activation would never have fired in production, against
+  12.3 user decision Q4b.
+- **What replaced it.** The rule is now "a `UISelectable` on the same `objectId` and `worldGeneration`".
+- **Evidence.** The published-snapshot positive rows failed on `2bc36d4` before the fix. All three dropped-term
+  mutants are killed.
+- **Where it is recorded.** The plan's §5, §6 H10 and §10 D7 carry the amendment.
+
+**Deviations.**
+- **Exhaustion clears each window's raw state through `Input::ReleaseWindow`, not `ProcessWindowFocus(false)`.**
+  Under D3 = C, `ReleaseAll` alone would let the next `Update` revive held keys. Using `ProcessWindowFocus(false)`
+  released the aggregate state twice, which was implementation review B1.
+- **`Input::ReleaseAllCountForTesting` is a new test hook.** Releases are idempotent, so "exactly once" is invisible
+  to state assertions.
+- **The plan named one feature commit per slice.** Three fix/test commits followed: `69297c0`, `87381d9` and
+  `0902147`.
+
+**Verification (macOS arm64, display available).**
+
+| Run | Result |
+|---|---|
+| Full `ctest --preset debug` on `87381d9` | 113/113, 977 s |
+| Full `ctest --preset release` on `87381d9` | 113/113, 563 s |
+| asan, the 13 §8.1 targets | 13/13, both unsuppressed and with `ASAN_OPTIONS=new_delete_type_mismatch=0`; the suppression was not needed |
+| ubsan, the same 13 targets | 13/13, 0 `runtime error` lines |
+| Full `ctest --preset debug` on `0902147` | 113/113 |
+| asan/ubsan `test_platform_sdl` and `test_game_view` on `0902147` | 2/2 each |
+| Smoke tests | Inside the full suites. |
+
+**Mutations.**
+- **§8.3 matrix, as 32 mutants** (harness kept outside the repo):
+  - 31 were killed on the first run;
+  - the survivor, the visible clip on the minimum edge, was killed after `87381d9`.
+- **D7:** the three dropped-term mutants are killed.
+- **Implementation-review candidates:** 8 mutants, all killed after `0902147`. They are:
+  - the double release;
+  - a reset on every exhausted poll;
+  - `BeginFrame` before the refusal guard;
+  - a sequence reserved before refusal;
+  - `Other` events losing their timestamp;
+  - dropping the logical or the physical viewport origin in the forward mapping;
+  - skipping the release after the final sequence is ingested.
+
+**Audits (§8.2).** The arbiter has no production `SetOwner`, `SetArea` or `Release` caller (D1 holds). The only
+engine-owned SDL text-lifecycle caller is `SdlTextInputPlatform.cpp`. The upstream `imgui_impl_sdl3.cpp` is still
+compiled and calls SDL directly, which is the staged D1 exception: **the linked-target sole-caller gate is not claimed
+until 13.3.** Also:
+- no second native text queue exists;
+- every `EngineInit` call passes a sink;
+- every observer takes two arguments.
+
+**Pending qualification (not claimed).** D1: the global sole-caller gate. D10: popup occlusion and coherent DPI,
+owned by 14.3. Review N2: destroying a focused, visible secondary window is not exercised by I6. That guarantee rests
+on the SDL 3.4.14 source audit (`SDL_windowevents.c:221` drops FOCUS_LOST while a window is being destroyed). Review
+candidate 6, the adapter→SDL call count, has no seam yet; 13.3 should add one when it qualifies the sole caller.
+
+**Carried forward.** The full lists are in the execution plan §11. They are also written under each owning task's
+heading:
+- **13.3:**
+  - Vendor the backend and make `SdlTextInputPlatform.cpp` the sole compiled caller.
+  - Forward text only for an `EditorImGui` stamp the bridge accepted for itself.
+  - A rejected request's token is a value, not a capability.
+  - Re-request after focus loss.
+  - Use physical-pixel IME data (D4).
+  - Correct the stale "sorted surfaceStarts" wording: `BuildSurfaceStarts` keeps SDL enumeration order.
+- **14.1:**
+  - Apply the attached transition at its event position, using `boundaryPublished` and a strictly greater boundary.
+  - Editing ranges stay raw UTF-8 character counts.
+  - Destroying a dead surface or world must cancel composition directly. SDL drops destruction-time FOCUS_LOST, and
+    `Release` after the erase is Rejected.
+- **14.3:**
+  - Use the one shared mapping.
+  - Reconcile the scale naming: per-texel vs per-logical-pixel.
+  - Handle the density-change frozen-area caveat.
+  - Call `SetArea` after every reacquisition.
+  - D10: fix popup occlusion and coherent DPI.
+  - Hidden smoke stays non-focused.
+- **Engine lifecycle follow-up (D8):** exception containment at the entrypoints, and visibility of runtime sink
+  diagnostics. The runtime's `VectorTextDiagnosticSink` does not print the host's exhaustion Blocker.
+
 ### Task 13.3: Make the engine-owned ImGui bridge obey the arbiter
+
+**Inherited from Task 13.2 (landed 2026-10-27):** execution plan [`execution/13.3-imgui-bridge-arbiter.md`](execution/13.3-imgui-bridge-arbiter.md) (Opus plan review approved with changes, revised). Close the staged D1 exception: vendor the backend so `SdlTextInputPlatform.cpp` is the sole compiled SDL text-lifecycle caller (verify via compile database), forward only accepted own `EditorImGui` stamps, re-request after focus-loss retirement, feed physical-pixel IME areas (13.2 D4), and read "sorted surfaceStarts" as "stable unique-id pre-event vector in SDL enumeration order". Add an adapter→SDL call-count seam (13.2 review candidate 6).
 
 **Inherited from Task 13.1 (landed 2026-10-26):** the bridge must re-request ownership after a focus-loss retirement; a token is a value, not a capability; `Rejected` is silent under contention; an "unverified" runtime request is `EditorBridge` authority (13.1 Q7).
 
@@ -3004,6 +3114,8 @@ Source gates:
   ```
 
 ### Task 14.1: Implement grapheme-safe runtime text editing as a one-event handler
+
+**Inherited from Task 13.2 (landed 2026-10-27):** apply each attached `textInputOwnerTransition` at its event position (`boundaryPublished` + strictly greater boundary); editing ranges are raw SDL UTF-8 character counts (possibly negative/out of range); dead-surface/world lifecycle cancels composition directly — SDL drops destruction-time FOCUS_LOST and `Release` after host erase is `Rejected`.
 
 **Inherited from Task 13.1 (landed 2026-10-26):** the ledger keys on `boundaryPublished` and a strictly greater `boundarySequence`; an equal-boundary non-identical transition is `ReferenceInvalid`.
 
@@ -3604,6 +3716,8 @@ Source gates:
   ```
 
 ### Task 14.3: Map Game View IME areas and enforce runtime/editor owner lifecycle
+
+**Inherited from Task 13.2 (landed 2026-10-27):** use the one shared `UISurfaceCoordinateMapping` (`CanvasRectToWindowPixels`/`CanvasCursorXToWindowPixel`); reconcile per-texel vs per-logical-pixel scale naming; the adapter queries density at `SetArea` time, so a density change with an unchanged physical area needs a coherent invalidation path; call `SetArea` after every reacquisition; D10 popup occlusion/coherent DPI fixes are owned here; hidden smoke stays non-native-focused.
 
 **Inherited from Task 13.1 (landed 2026-10-26):** the area store is empty after every owner change (13.1 Q2): call `SetArea` with the current mapped area every frame against arbiter state; ownership is `Accepted() && current == requested` (13.1 Q1 = B); failed-Start retries cost one generation + one Error per frame.
 
