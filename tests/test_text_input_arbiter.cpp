@@ -1060,3 +1060,264 @@ TEST_CASE("owner deletion releases the deleted identity and never transfers its 
     CHECK_FALSE(f.Arbiter().Accepts(tA, e41));
     CHECK(f.diagnostics.Diagnostics().empty());
 }
+
+TEST_CASE("Accepted is true exactly for NoChange and Applied") {
+    const std::vector<std::pair<TextInputOwnerTransitionStatus, bool>> table{
+        {kNoChange, true},
+        {kApplied, true},
+        {kRejected, false},
+        {kPlatformFailed, false},
+        {kExhausted, false},
+    };
+    for (const auto& row : table) {
+        CAPTURE(static_cast<int>(row.first));
+        CHECK(Tr(row.first, kNone, kNone, 0, false, false).Accepted() == row.second);
+    }
+}
+
+TEST_CASE("acceptance requires the exact stamp of a well-formed token") {
+    TextInputArbiterFixture f;
+    const auto a = f.Arbiter().SetOwner(f.RuntimeGameViewRequest(7, f.TargetA(), true));
+    REQUIRE(a.current);
+    const auto tA = *a.current;
+    const TextInputOwnerStamp stampA = f.StampOf(tA);
+    const auto& arbiter = f.Arbiter();
+
+    // 양성 기준: 두 오버로드가 같은 답을 낸다.
+    const auto eA = f.Stamp(f.Commit(7, 5, "a"));
+    CHECK(arbiter.Accepts(tA, 7, 5, stampA));
+    CHECK(arbiter.Accepts(tA, eA));
+
+    // 세대와 창은 같게 두고 필드 하나만 어긋나게 한다. 어느 비교가 빠져도 하나가 통과한다.
+    {
+        TextInputOwnerStamp wrongKind = stampA;
+        wrongKind.kind = TextInputOwnerKind::EditorImGui;
+        CHECK_FALSE(arbiter.Accepts(tA, 7, 5, wrongKind));
+        NativeTextEvent event = eA;
+        event.ownerAtIngest = wrongKind;
+        CHECK_FALSE(arbiter.Accepts(tA, event));
+    }
+    {
+        TextInputOwnerStamp wrongTarget = stampA;
+        wrongTarget.runtimeTarget = f.TargetB();
+        CHECK_FALSE(arbiter.Accepts(tA, 7, 5, wrongTarget));
+        NativeTextEvent event = eA;
+        event.ownerAtIngest = wrongTarget;
+        CHECK_FALSE(arbiter.Accepts(tA, event));
+    }
+    {
+        TextInputOwnerStamp noTarget = stampA;
+        noTarget.runtimeTarget = std::nullopt;
+        CHECK_FALSE(arbiter.Accepts(tA, 7, 5, noTarget));
+    }
+    {
+        TextInputOwnerStamp wrongGeneration = stampA;
+        wrongGeneration.generation = tA.generation + 1;
+        CHECK_FALSE(arbiter.Accepts(tA, 7, 5, wrongGeneration));
+    }
+    {
+        // 토큰 쪽 한 필드: 다른 대상, 또는 편집기 종류.
+        const TextInputOwnerToken otherTarget{7, tA.generation, f.RuntimeOwner(f.TargetB())};
+        CHECK_FALSE(arbiter.Accepts(otherTarget, 7, 5, stampA));
+        CHECK_FALSE(arbiter.Accepts(otherTarget, eA));
+        const TextInputOwnerToken editorKind{7, tA.generation,
+                                             {TextInputOwnerKind::EditorImGui, f.TargetA()}};
+        CHECK_FALSE(arbiter.Accepts(editorKind, 7, 5, stampA));
+        CHECK_FALSE(arbiter.Accepts(editorKind, eA));
+    }
+
+    // 잘못 만든 토큰은 그것과 똑같은 도장이 와도 받지 않는다.
+    {
+        const std::uint64_t g = tA.generation;
+        const TextInputOwnerToken noneToken{7, g, TextInputOwner{}};
+        const TextInputOwnerStamp noneStamp{TextInputOwnerKind::None, std::nullopt, g};
+        CHECK_FALSE(arbiter.Accepts(noneToken, 7, 5, noneStamp));
+        NativeTextEvent noneEvent = f.Commit(7, 5, "n");
+        noneEvent.ownerAtIngest = noneStamp;
+        CHECK_FALSE(arbiter.Accepts(noneToken, noneEvent));
+
+        const TextInputOwnerToken runtimeNoTarget{
+            7, g, {TextInputOwnerKind::RuntimeUITextInput, std::nullopt}};
+        const TextInputOwnerStamp runtimeNoTargetStamp{TextInputOwnerKind::RuntimeUITextInput,
+                                                       std::nullopt, g};
+        CHECK_FALSE(arbiter.Accepts(runtimeNoTarget, 7, 5, runtimeNoTargetStamp));
+
+        const TextInputOwnerToken editorWithTarget{7, g,
+                                                   {TextInputOwnerKind::EditorImGui, f.TargetA()}};
+        const TextInputOwnerStamp editorWithTargetStamp{TextInputOwnerKind::EditorImGui,
+                                                        f.TargetA(), g};
+        CHECK_FALSE(arbiter.Accepts(editorWithTarget, 7, 5, editorWithTargetStamp));
+
+        const TextInputOwnerToken zeroWindow{0, g, tA.owner};
+        CHECK_FALSE(arbiter.Accepts(zeroWindow, 0, 5, stampA));
+        NativeTextEvent zeroWindowEvent = f.Commit(0, 5, "z");
+        zeroWindowEvent.ownerAtIngest = stampA;
+        CHECK_FALSE(arbiter.Accepts(zeroWindow, zeroWindowEvent));
+
+        const TextInputOwnerToken zeroGeneration{7, 0, tA.owner};
+        TextInputOwnerStamp zeroGenerationStamp = stampA;
+        zeroGenerationStamp.generation = 0;
+        CHECK_FALSE(arbiter.Accepts(zeroGeneration, 7, 5, zeroGenerationStamp));
+    }
+
+    // 편집기 토큰도 정확한 자기 도장은 받는다.
+    const auto e = f.Arbiter().SetOwner(f.EditorRequest(20));
+    REQUIRE(e.current);
+    const auto tE = *e.current;
+    const auto eE = f.Stamp(f.Commit(20, 3, "e"));
+    CHECK((eE.ownerAtIngest == f.StampOf(tE)));
+    CHECK(f.Arbiter().Accepts(tE, eE));
+    CHECK(f.Arbiter().Accepts(tE, 20, 3, eE.ownerAtIngest));
+    CHECK_FALSE(f.Arbiter().Accepts(tE, eA));
+    CHECK_FALSE(f.Arbiter().Accepts(tA, eE));
+    CHECK(f.diagnostics.Diagnostics().empty());
+}
+
+namespace {
+
+enum class RetirementPath { OwnerChange, Release, FocusLost };
+
+const char* PathName(RetirementPath path) {
+    switch (path) {
+        case RetirementPath::OwnerChange: return "owner change";
+        case RetirementPath::Release: return "release";
+        case RetirementPath::FocusLost: return "focus loss";
+    }
+    return "?";
+}
+
+// 새 fixture 하나에서 A를 세우고, Clear/Stop 실패를 주입한 뒤 한 경로로 A를 은퇴시킨다.
+void CheckRetirementWithFailures(RetirementPath path, bool failClear, bool failStop) {
+    CAPTURE(PathName(path));
+    CAPTURE(failClear);
+    CAPTURE(failStop);
+    TextInputArbiterFixture f;
+    const auto a = f.Arbiter().SetOwner(f.RuntimeGameViewRequest(7, f.TargetA(), true));
+    REQUIRE(a.current);
+    const auto tA = *a.current;
+    const auto old = f.Stamp(f.Commit(7, 1, "o"));
+    f.ClearCalls();
+    if (failClear) f.platform.FailNext("Clear");
+    if (failStop) f.platform.FailNext("Stop");
+
+    std::optional<TextInputOwnerToken> expectedCurrent;
+    switch (path) {
+        case RetirementPath::OwnerChange: {
+            const auto t = f.Arbiter().SetOwner(f.RuntimeGameViewRequest(7, f.TargetB(), true));
+            CHECK((f.Calls() == Calls{"Clear:7", "Stop:7", "Start:7"}));
+            REQUIRE(t.current);
+            expectedCurrent = t.current;
+            CHECK(t.current->owner == f.RuntimeOwner(f.TargetB()));
+            CHECK(t.current->generation > tA.generation);
+            // 끝 상태(새 소유자)에 도달했으므로 Applied다(Q1).
+            CHECK((t == Tr(kApplied, tA, *t.current, 2, true, true)));
+            break;
+        }
+        case RetirementPath::Release: {
+            const auto t = f.Arbiter().Release(tA);
+            CHECK((f.Calls() == Calls{"Clear:7", "Stop:7"}));
+            CHECK((t == Tr(kApplied, tA, kNone, 2, true, true)));
+            break;
+        }
+        case RetirementPath::FocusLost: {
+            const auto t = f.Arbiter().OnWindowFocusLost(7, 50);
+            CHECK((f.Calls() == Calls{"Clear:7", "Stop:7"}));
+            CHECK((t == Tr(kApplied, tA, kNone, 50, true, true)));
+            break;
+        }
+    }
+    CHECK(f.Arbiter().CurrentOwner(7) == expectedCurrent);
+
+    // 옛 텍스트는 옛 토큰의 것으로 남고, 전환 뒤 텍스트는 새 소유자(또는 없음)에게 찍힌다.
+    CHECK(f.Arbiter().Accepts(tA, old));
+    const auto next = f.Stamp(f.Commit(7, 60, "n"));
+    CHECK_FALSE(f.Arbiter().Accepts(tA, next));
+    if (expectedCurrent) {
+        CHECK((next.ownerAtIngest == f.StampOf(*expectedCurrent)));
+        CHECK(f.Arbiter().Accepts(*expectedCurrent, next));
+        CHECK_FALSE(f.Arbiter().Accepts(*expectedCurrent, old));
+    } else {
+        CHECK((next.ownerAtIngest == TextInputOwnerStamp{}));
+    }
+
+    // 실패한 호출마다 Error 하나. 앞선 Clear 실패가 Stop 진단을 삼키지 않는다.
+    const std::size_t errors = (failClear ? 1u : 0u) + (failStop ? 1u : 0u);
+    CHECK(f.Count(TextDiagnosticCode::TextInputUnavailable, TextSeverity::Error) == errors);
+    CHECK(f.Count(TextDiagnosticCode::TextInputUnavailable, TextSeverity::Blocker) == 0);
+    CHECK(f.diagnostics.Diagnostics().size() == errors);
+    std::vector<std::string> messages;
+    for (const auto& d : f.diagnostics.Diagnostics()) messages.push_back(d.message);
+    std::vector<std::string> expectedMessages;
+    if (failClear) {
+        expectedMessages.push_back("ClearComposition failed for window 7: injected Clear failure");
+    }
+    if (failStop) {
+        expectedMessages.push_back("StopTextInput failed for window 7: injected Stop failure");
+    }
+    CHECK((messages == expectedMessages));
+}
+
+}  // namespace
+
+TEST_CASE("Clear and Stop failures on every retirement path keep the requested end state") {
+    // 각 행은 자기 fixture를 새로 만든다.
+    for (const RetirementPath path :
+         {RetirementPath::OwnerChange, RetirementPath::Release, RetirementPath::FocusLost}) {
+        CheckRetirementWithFailures(path, true, false);
+        CheckRetirementWithFailures(path, false, true);
+        CheckRetirementWithFailures(path, true, true);
+    }
+}
+
+TEST_CASE("generation exhaustion with failing Clear and Stop still retires the old owner") {
+    using molga::platform::ScopedTextOwnerGenerationForTesting;
+    TextInputArbiterFixture f;
+    const auto a = f.Arbiter().SetOwner(f.RuntimeGameViewRequest(7, f.TargetA(), true));
+    REQUIRE(a.current);
+    const auto tA = *a.current;
+    const auto old = f.Stamp(f.Commit(7, 1, "o"));
+    f.ClearCalls();
+    f.platform.FailNext("Clear");
+    f.platform.FailNext("Stop");
+    {
+        ScopedTextOwnerGenerationForTesting guard(kMax);
+        const auto t = f.Arbiter().SetOwner(f.RuntimeGameViewRequest(7, f.TargetB(), true));
+        CHECK((f.Calls() == Calls{"Clear:7", "Stop:7"}));
+        CHECK((t == Tr(kExhausted, tA, kNone, 2, true, true)));
+    }
+    CHECK_FALSE(f.Arbiter().CurrentOwner(7).has_value());
+    CHECK(f.Arbiter().Accepts(tA, old));
+    const auto next = f.Stamp(f.Commit(7, 3, "n"));
+    CHECK((next.ownerAtIngest == TextInputOwnerStamp{}));
+    CHECK_FALSE(f.Arbiter().Accepts(tA, next));
+    CHECK(f.Count(TextDiagnosticCode::TextInputUnavailable, TextSeverity::Error) == 2);
+    CHECK(f.Count(TextDiagnosticCode::TextInputUnavailable, TextSeverity::Blocker) == 1);
+    CHECK(f.diagnostics.Diagnostics().size() == 3);
+}
+
+TEST_CASE("the per-window watermark is a maximum, not the latest sequence") {
+    TextInputArbiterFixture f;
+    SUBCASE("stamped text out of order") {
+        const auto a = f.Arbiter().SetOwner(f.RuntimeGameViewRequest(7, f.TargetA(), true));
+        REQUIRE(a.current);
+        f.Stamp(f.Commit(7, 100, "x"));
+        f.Stamp(f.Commit(7, 40, "y"));
+        const auto toB = f.Arbiter().SetOwner(f.RuntimeGameViewRequest(7, f.TargetB(), true));
+        REQUIRE(toB.current);
+        CHECK((toB == Tr(kApplied, a.current, *toB.current, 100, true, true)));
+    }
+    SUBCASE("ownerless focus loss out of order") {
+        CHECK((f.Arbiter().OnWindowFocusLost(9, 100) == Tr(kNoChange, kNone, kNone, 0, false, false)));
+        CHECK((f.Arbiter().OnWindowFocusLost(9, 40) == Tr(kNoChange, kNone, kNone, 0, false, false)));
+        const auto a = f.Arbiter().SetOwner(f.RuntimeGameViewRequest(9, f.TargetA(), true));
+        REQUIRE(a.current);
+        CHECK((a == Tr(kApplied, kNone, *a.current, 100, true, false)));
+    }
+    SUBCASE("owned focus loss below the stamped watermark") {
+        const auto a = f.Arbiter().SetOwner(f.RuntimeGameViewRequest(7, f.TargetA(), true));
+        REQUIRE(a.current);
+        f.Stamp(f.Commit(7, 100, "x"));
+        CHECK((f.Arbiter().OnWindowFocusLost(7, 40) == Tr(kApplied, a.current, kNone, 100, true, true)));
+    }
+    CHECK(f.diagnostics.Diagnostics().empty());
+}
