@@ -3,6 +3,7 @@
 #include "Core/World.h"
 #include "ECS/Component.h"
 #include "ECS/Components/UIButton.h"
+#include "ECS/Components/UISelectable.h"
 #include "Systems/Input.h"
 #include "Text/TextDiagnostic.h"
 #include "UI/UIInteractionState.h"
@@ -455,12 +456,22 @@ PlannedUIEvent UIInputRouter::PlanNext(const UISnapshot& n,
                 FreezeRoute(plan, *route);
                 // 활성화 자격은 N과 투사 상태만으로 지금 얼린다. 항 하나하나가 필요하다:
                 // 경로로 닿는 Button이라는 것만으로는 그 Button이 포커스된 요소라는
-                // 증거가 아니고(형제 selectable), 텍스트 입력 경로의 Enter/Space는
-                // 편집 몫이며, 창 포커스가 없는 배치는 키보드를 받지 않는다.
+                // 증거가 아니다 — 포커스 대상이 **그 Button 오브젝트 자신의**(같은 월드
+                // 세대의) UISelectable일 때만 그렇다. 레이아웃이 게시하는 기록이 바로 이
+                // 모양이고, "포커스 대상 == 동작 대상"을 요구하면 게시된 기록에서 결코 참이
+                // 되지 않는다(D7 수정, 2026-10-26). 텍스트 입력 경로의 Enter/Space는 편집
+                // 몫이며, 창 포커스가 없는 배치는 키보드를 받지 않는다.
+                const bool focusIsOwnSelectable =
+                    route->focusTarget.has_value() &&
+                    route->focusTarget->runtimeTarget.componentRuntimeTypeId ==
+                        ComponentTypeID::Get<UISelectable>() &&
+                    route->focusTarget->runtimeTarget.objectId ==
+                        route->target.objectId &&
+                    route->focusTarget->runtimeTarget.worldGeneration ==
+                        route->target.worldGeneration;
                 plan.focusedActivationFromSnapshotN =
                     route->interactable &&
-                    route->focusTarget.has_value() &&
-                    route->focusTarget->runtimeTarget == route->target &&
+                    focusIsOwnSelectable &&
                     !route->textInputTarget.has_value() &&
                     route->target.componentRuntimeTypeId ==
                         ComponentTypeID::Get<UIButton>() &&
