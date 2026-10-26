@@ -15,6 +15,7 @@ class ImGuiLayer;
 class Renderer;
 class TextRenderer;
 namespace molga::text { class TextDiagnosticSink; }
+namespace molga::platform { class TextInputArbiter; }
 
 // ── Task 11.2 Step 7f: 실패할 수 있고 재시도할 수 있는 종료 ──────────────────
 // Complete만이 host를 놓는다. 두 실패는 host/장치 수명 객체를 살려 둔 채
@@ -67,6 +68,10 @@ public:
     molga::BeginFrameResult BeginFrame();
     bool RenderCapabilityFrame(float r, float g, float b, float a = 1.0f);
     void SetNativeEventObserver(NativeEventObserver observer);
+    // ── Task 13.2: 프로세스의 유일한 프로덕션 텍스트 입력 중재기 ────────────
+    // host가 SDL 어댑터와 함께 소유하고, 참조만 빌려준다. 빌린 참조는 host보다
+    // 오래 살 수 없다 — 중재기는 SDL_Quit 전에 host와 함께 사라진다.
+    molga::platform::TextInputArbiter& TextInput() noexcept;
 
     // ── Task 11.2 Step 7g: 종료 순서가 알아야 하는 소유자들 ─────────────────
     // Renderer와 TextRenderer는 진입점이 소유한다. host는 이름만 든다 — 값을
@@ -88,13 +93,19 @@ private:
     std::unique_ptr<Impl> impl_;
 
     friend class ImGuiLayer;
-    friend std::unique_ptr<EngineHost> EngineInit(const WindowConfig& config);
+    friend std::unique_ptr<EngineHost> EngineInit(
+        const WindowConfig& config, molga::text::TextDiagnosticSink& diagnostics);
 };
 
 // Initialize SDL3, create the requested platform graphics device, and
 // initialize the engine subsystems. The returned host owns the complete
 // platform lifetime.
-std::unique_ptr<EngineHost> EngineInit(const WindowConfig& config);
+//
+// Task 13.2: sink는 필수다. host가 소유한 텍스트 입력 중재기와 입력 폴링이 이
+// sink로 진단을 내므로, 호출자는 sink를 host보다 먼저 선언해 더 오래 살게 한다.
+// 숨은 sink를 쓰는 오버로드는 없다 — 있으면 진단이 아무도 보지 않는 곳으로 간다.
+std::unique_ptr<EngineHost> EngineInit(
+    const WindowConfig& config, molga::text::TextDiagnosticSink& diagnostics);
 
 // ── Task 11.2 Step 7f/7g: 종료 순서는 이 함수 한 곳에만 있다 ────────────────
 // Complete일 때만 host가 reset된다. 단계는 멱등하고 순서가 고정되어 있으며,

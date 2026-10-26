@@ -876,7 +876,7 @@ int RunRuntimeAfterPaths(int argc, char* argv[], bool textSeamRequested,
     wc.resizable = config.resizable;
     wc.visible = !smoke->enabled;
     wc.graphicsValidation = smoke->enabled;
-    auto host = EngineInit(wc);
+    auto host = EngineInit(wc, textDiagnostics);
     if (!host) return -1;
 
     // Initialize renderer

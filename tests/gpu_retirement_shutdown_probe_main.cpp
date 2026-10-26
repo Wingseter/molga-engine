@@ -135,7 +135,7 @@ int main(int argc, char** argv) {
     config.width = 64;
     config.height = 64;
     config.visible = false;
-    std::unique_ptr<EngineHost> host = EngineInit(config);
+    std::unique_ptr<EngineHost> host = EngineInit(config, *diagnosticSink);
     if (!host) return Fail("could not initialize the engine host");
 
     auto renderer = std::make_unique<Renderer>();

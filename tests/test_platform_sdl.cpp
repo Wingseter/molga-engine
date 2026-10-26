@@ -2,6 +2,8 @@
 #include "Common/Log.h"
 #include "Common/RingBufferSink.h"
 #include "Platform/NativeInputEvent.h"
+#include "Platform/TextInputArbiter.h"
+#include "Platform/TextInputOwner.h"
 #include "Rendering/TextRenderer.h"
 #include "Systems/Input.h"
 #include "Text/TextDiagnostic.h"
@@ -33,7 +35,9 @@ TEST_CASE("SDL host translates window input and close events") {
     config.height = 180;
     config.visible = false;
 
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
     const molga::WindowId windowId = host->WindowId();
     REQUIRE(windowId != 0);
@@ -127,7 +131,9 @@ TEST_CASE("SDL host translates window input and close events") {
 TEST_CASE("platform quit request reaches the SDL host") {
     WindowConfig config;
     config.visible = false;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
     CHECK_FALSE(host->ShouldClose());
 
@@ -138,6 +144,40 @@ TEST_CASE("platform quit request reaches the SDL host") {
 
     molga::text::VectorTextDiagnosticSink shutdownSink;
     CHECK(EngineShutdown(host, shutdownSink) == EngineShutdownStatus::Complete);
+}
+
+// Task 13.2: host가 텍스트 입력 중재기 하나를 소유하고, 그 진단은 EngineInit에 준 sink로
+// 간다. sink는 host보다 먼저 선언한다 — 중재기가 sink를 참조로 들기 때문이다.
+TEST_CASE("EngineHost owns one text input arbiter reporting to its init sink") {
+    molga::text::VectorTextDiagnosticSink diagnostics;
+    WindowConfig config;
+    config.title = "Task 13.2 host text input";
+    config.width = 320;
+    config.height = 180;
+    config.visible = false;
+    auto host = EngineInit(config, diagnostics);
+    REQUIRE(host);
+    const molga::WindowId window = host->WindowId();
+    REQUIRE(window != 0);
+
+    molga::platform::TextInputArbiter& arbiter = host->TextInput();
+    // 같은 객체를 돌려준다: 호출마다 새 중재기가 생기면 소유권이 갈라진다.
+    CHECK(&arbiter == &host->TextInput());
+    CHECK_FALSE(arbiter.CurrentOwner(window).has_value());
+
+    // 잘못 만든 요청 하나가 init sink로 진단된다는 것이 배선의 증거다.
+    molga::platform::TextInputOwnerRequest malformed;
+    malformed.windowId = window;
+    const auto rejected = arbiter.SetOwner(malformed);
+    CHECK(rejected.status == molga::platform::TextInputOwnerTransitionStatus::Rejected);
+    REQUIRE(diagnostics.Diagnostics().size() == 1U);
+    CHECK(diagnostics.Diagnostics()[0].code ==
+          molga::text::TextDiagnosticCode::ReferenceInvalid);
+    CHECK(diagnostics.Diagnostics()[0].severity == molga::text::TextSeverity::Warning);
+
+    CHECK(EngineShutdown(host, diagnostics) == EngineShutdownStatus::Complete);
+    CHECK_FALSE(host);
+    CHECK(diagnostics.Diagnostics().size() == 1U);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -159,7 +199,9 @@ TEST_CASE("engine shutdown tears down an unregistered process text renderer") {
     WindowConfig config;
     config.title = "Molga unregistered GPU consumer shutdown";
     config.visible = false;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     // runtime_main.cpp:928의 모양. Get()이 프로세스 인스턴스를 만들었고,
@@ -191,7 +233,9 @@ TEST_CASE("a host destroyed without a completed teardown is not silent") {
         WindowConfig config;
         config.title = "Molga bypassed teardown";
         config.visible = false;
-        auto host = EngineInit(config);
+        // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+        molga::text::VectorTextDiagnosticSink hostDiagnostics;
+        auto host = EngineInit(config, hostDiagnostics);
         REQUIRE(host);
         // EngineShutdown을 부르지 않고 놓는다. 계약 위반이고, 그 사실이
         // 로그에 남지 않으면 상태 계약은 지켜지든 말든 아무 차이가 없다.
@@ -505,7 +549,9 @@ TEST_CASE("EngineHost hands a native batch over exactly once") {
     config.width = 320;
     config.height = 180;
     config.visible = false;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
     const molga::WindowId windowId = host->WindowId();
 
@@ -583,7 +629,9 @@ TEST_CASE("an exhausted native sequence still honors a quit request and appends 
     config.width = 320;
     config.height = 180;
     config.visible = false;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
     // 창 시작 이벤트가 큐에 남아 있을 수 있어 먼저 비운다.
     host->PollEvents();

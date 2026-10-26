@@ -525,7 +525,9 @@ TEST_CASE("SDL_GPU RHI rejects stale handles and invalid frame ordering") {
     config.height = 64;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     std::string error;
@@ -579,7 +581,9 @@ TEST_CASE("SDL_GPU submission fences report completion after a device idle wait"
     config.width = 64;
     config.height = 64;
     config.visible = false;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     std::string error;
@@ -622,7 +626,9 @@ TEST_CASE("a real submission fence answers false whenever it lacks proof") {
     config.width = 64;
     config.height = 64;
     config.visible = false;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     molga::detail::CompletionFenceProbe probe =
@@ -689,7 +695,9 @@ TEST_CASE("SDL_GPU render target preserves last-good allocation") {
     config.width = 64;
     config.height = 64;
     config.visible = false;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
     molga::RenderTarget target;
     std::string error;
@@ -714,7 +722,9 @@ TEST_CASE("ResetPassScissor restores the whole pass and refuses without one") {
     config.height = 64;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     Renderer renderer;
@@ -800,7 +810,9 @@ TEST_CASE("ResetPassScissor restores the current pass viewport, not the pass-beg
     config.height = 64;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     Renderer renderer;
@@ -865,7 +877,9 @@ TEST_CASE("SDL_GPU pixel readback is top-left RGBA with bounded tolerance") {
     config.height = 64;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     Renderer renderer;
@@ -940,7 +954,9 @@ TEST_CASE("SDL_GPU Scene grid shader renders stable axis pixels") {
     config.height = 65;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     Renderer renderer;
@@ -1009,7 +1025,9 @@ TEST_CASE("SDL_GPU texture origin partial upload and every blend mode are stable
     config.height = 64;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     Renderer renderer;
@@ -1099,7 +1117,9 @@ TEST_CASE("SDL_GPU IntegerFit preserves texels bars crop and UI-after-world") {
     config.height = 64;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     Renderer renderer;
@@ -1225,7 +1245,9 @@ TEST_CASE("SDL_GPU composes split PIP cameras and camera-local culling") {
     config.height = 64;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     Renderer renderer;
@@ -1361,7 +1383,9 @@ TEST_CASE("SDL_GPU postfx preserves ordered color rectangle and vignette pixels"
     config.height = 64;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     Renderer renderer;
@@ -1449,7 +1473,9 @@ TEST_CASE("SDL_GPU bloom preserves HDR threshold soft-knee and effect order") {
     config.height = 64;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     Renderer renderer;
@@ -1581,7 +1607,9 @@ TEST_CASE("SDL_GPU lighting is camera-local and hard shadows mask receivers") {
     config.height = 64;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     Renderer renderer;
@@ -1743,7 +1771,9 @@ TEST_CASE("SDL_GPU authored normals follow sprite rotation and UV flip") {
     config.height = 64;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     TextureManager::Get().Clear();
@@ -1852,7 +1882,9 @@ TEST_CASE("SDL_GPU renders tilemap chunks and particle emitter geometry") {
     config.height = 64;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     Renderer renderer;
@@ -2026,7 +2058,9 @@ TEST_CASE("production shutdown releases text GPU pages only after proven idle") 
     config.width = 64;
     config.height = 64;
     config.visible = false;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     ShutdownStageLog log;
@@ -2080,7 +2114,9 @@ TEST_CASE("text GPU teardown before the renderer drain is refused, not silent") 
     config.width = 64;
     config.height = 64;
     config.visible = false;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     TextShutdownStageLog textStages;
@@ -2155,7 +2191,9 @@ TEST_CASE("RenderSystem2D hands a drawn text command's page to the active frame"
     config.width = 64;
     config.height = 64;
     config.visible = false;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     Renderer renderer;
@@ -2281,7 +2319,9 @@ TEST_CASE("text GPU teardown blocks on a live binding of the caller's device gen
     config.width = 64;
     config.height = 64;
     config.visible = false;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     Renderer renderer;
@@ -2402,7 +2442,9 @@ TEST_CASE("SDL_GPU Korean glyph atlas renders top-left through the batch path") 
     config.height = 64;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     // Each case scans its own subtree of the one project root the singleton
@@ -2582,7 +2624,9 @@ TEST_CASE("SDL_GPU saturated tofu draws as solid color through the white fallbac
     config.height = 64;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     auto& authority = test_support::AssetDatabaseTestAuthority::Get();
@@ -2715,7 +2759,9 @@ TEST_CASE("SDL_GPU renders the pinned Marrow runtime fixture") {
     config.height = 256;
     config.visible = false;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     const fs::path previousAssetRoot = PathService::Get().AssetRoot();

@@ -3,6 +3,7 @@
 #include "Editor/ImGuiTextureBridge.h"
 #include "Rendering/RenderTarget.h"
 #include "Rendering/Renderer.h"
+#include "Text/TextDiagnostic.h"
 #include "doctest.h"
 
 #include <SDL3/SDL.h>
@@ -101,7 +102,9 @@ TEST_CASE("Dear ImGui SDL_GPU smoke covers preview textures and viewports") {
     config.visible = true;
     config.resizable = true;
     config.graphicsValidation = true;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     Renderer renderer;

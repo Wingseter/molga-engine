@@ -5,6 +5,8 @@
 #include "Common/Log.h"
 #include "Common/StdoutSink.h"
 #include "Core/TextureManager.h"
+#include "Platform/SdlTextInputPlatform.h"
+#include "Platform/TextInputArbiter.h"
 #include "Rendering/Renderer.h"
 #include "Rendering/TextRenderer.h"
 #include "Rendering/TextureBindingRegistry.h"
@@ -58,6 +60,17 @@ void NotifyEngineShutdownStage(const char* stage) noexcept {
 } // namespace molga
 
 struct EngineHost::Impl {
+    explicit Impl(molga::text::TextDiagnosticSink& sink)
+        : diagnostics(sink), textPlatform(), textInput(textPlatform, sink) {}
+
+    // ── Task 13.2: 텍스트 입력 수명 셋은 이 순서로 선언한다 ─────────────────
+    // 중재기는 플랫폼과 sink를 참조로 든다. 선언 순서가 곧 생성 순서이고, 역순
+    // 파괴에서 중재기가 둘보다 먼저 죽는다. sink는 진입점이 소유하고 host보다
+    // 오래 산다. 셋 모두 ~EngineHost가 SDL_Quit 전에 Impl과 함께 놓는다.
+    molga::text::TextDiagnosticSink& diagnostics;
+    molga::platform::SdlTextInputPlatform textPlatform;
+    molga::platform::TextInputArbiter textInput;
+
     SDL_Window* window = nullptr;
     std::unique_ptr<molga::GraphicsDevice> graphics;
 
@@ -307,14 +320,25 @@ EngineHost::~EngineHost() {
                    "teardown; call EngineShutdown(host, sink) and retry until "
                    "it returns Complete instead of letting the host die");
     }
+    // 관찰자가 붙잡은 서비스가 아래에서 사라지기 전에 관찰자부터 끊는다.
+    impl_->eventObserver = nullptr;
     CloseGamepad(*impl_);
     Audio::Shutdown();
     Log::ClearSinks();
     impl_->graphics.reset();
     if (impl_->window) {
+        // 죽은 창 포인터로 플랫폼을 부르지 않는다: id를 먼저 저장하고, 창을 부순 뒤
+        // 중재기에서는 상태만 지운다.
+        const molga::WindowId mainWindowId = SDL_GetWindowID(impl_->window);
         SDL_DestroyWindow(impl_->window);
         impl_->window = nullptr;
+        impl_->textInput.OnWindowDestroyed(mainWindowId);
     }
+    // ── Task 13.2: Impl은 SDL_Quit **전에** 놓는다 ─────────────────────────
+    // 필드 순서만으로는 부족하다: 이 본문이 끝난 뒤에야 C++이 impl_을 부수므로,
+    // 그대로 두면 SDL 어댑터와 중재기가 SDL_Quit 뒤까지 살아남는다. 이 줄 뒤로는
+    // impl_의 어떤 필드도 건드리지 않는다.
+    impl_.reset();
     SDL_Quit();
 }
 
@@ -449,6 +473,10 @@ void EngineHost::PollEvents() {
     impl_->batchTaken = false;
 }
 
+molga::platform::TextInputArbiter& EngineHost::TextInput() noexcept {
+    return impl_->textInput;
+}
+
 molga::platform::NativeInputBatch EngineHost::TakeNativeInputBatch() {
     if (!impl_ || impl_->batchTaken) return {};
     molga::platform::NativeInputBatch batch = std::move(impl_->pendingBatch);
@@ -519,7 +547,8 @@ void* EngineHost::NativeWindowHandle() const {
     return impl_ ? impl_->window : nullptr;
 }
 
-std::unique_ptr<EngineHost> EngineInit(const WindowConfig& config) {
+std::unique_ptr<EngineHost> EngineInit(
+    const WindowConfig& config, molga::text::TextDiagnosticSink& diagnostics) {
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "1");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         std::cerr << "Failed to initialize SDL3: " << SDL_GetError() << std::endl;
@@ -531,11 +560,13 @@ std::unique_ptr<EngineHost> EngineInit(const WindowConfig& config) {
     if (!config.visible) flags |= SDL_WINDOW_HIDDEN;
     if (config.fullscreen) flags |= SDL_WINDOW_FULLSCREEN;
 
-    auto impl = std::make_unique<EngineHost::Impl>();
+    auto impl = std::make_unique<EngineHost::Impl>(diagnostics);
     impl->window = SDL_CreateWindow(config.title.c_str(), config.width,
                                     config.height, flags);
     if (!impl->window) {
         std::cerr << "Failed to create SDL3 window: " << SDL_GetError() << std::endl;
+        // 실패 경로도 정상 종료와 같은 순서다: 텍스트 입력 수명은 SDL_Quit 전에 끝난다.
+        impl.reset();
         SDL_Quit();
         return nullptr;
     }
@@ -559,6 +590,8 @@ std::unique_ptr<EngineHost> EngineInit(const WindowConfig& config) {
         std::cerr << "Failed to initialize graphics device: "
                   << graphicsError << std::endl;
         SDL_DestroyWindow(impl->window);
+        impl->window = nullptr;
+        impl.reset();
         SDL_Quit();
         return nullptr;
     }

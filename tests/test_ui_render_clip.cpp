@@ -3663,7 +3663,9 @@ TEST_CASE("engine teardown actually clears the full-snapshot binding cache") {
     config.width = 64;
     config.height = 64;
     config.visible = false;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
     // 장치를 만든 뒤에 읽는다. EngineInit이 장치 세대를 발급하므로 그 전에
     // 읽은 값은 이 스냅샷이 실릴 슬롯의 이름이 아니다.
@@ -3835,7 +3837,7 @@ struct ReuploadChurnFixture {
         config.width = 64;
         config.height = 64;
         config.visible = false;
-        host = EngineInit(config);
+        host = EngineInit(config, hostDiagnostics);
         REQUIRE(host);
         std::string error;
         REQUIRE_MESSAGE(renderer.Init(&error), error);
@@ -3872,8 +3874,7 @@ struct ReuploadChurnFixture {
         // 이 한 줄이 위 네 줄 전체의 증인이다.
         CHECK(molga::TextureBindingRegistry::Get().LiveRetainedBindingCount(
                   deviceGeneration) == 0U);
-        molga::text::VectorTextDiagnosticSink shutdownSink;
-        EngineShutdown(host, shutdownSink);
+        EngineShutdown(host, hostDiagnostics);
         system.OnWorldReleased(world.Generation());
     }
 
@@ -3973,6 +3974,8 @@ struct ReuploadChurnFixture {
     }
 
     std::string guid = std::string(32, 'f');
+    // Task 13.2: host가 참조로 드는 sink. host보다 먼저 선언해 더 오래 산다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
     std::unique_ptr<EngineHost> host;
     Renderer renderer;
     std::uint64_t deviceGeneration = 0;
@@ -4351,7 +4354,9 @@ TEST_CASE("sweeping a foreign generation's retired binding spares live handles")
     config.width = 64;
     config.height = 64;
     config.visible = false;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
     molga::GraphicsDevice& device = host->Graphics();
     const std::uint64_t generation = device.Generation();
@@ -4420,7 +4425,9 @@ TEST_CASE("destroying the graphics device retires that generation's UI snapshots
     config.width = 64;
     config.height = 64;
     config.visible = false;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
     const std::uint64_t deviceGeneration = host->Graphics().Generation();
     REQUIRE(deviceGeneration != 0U);

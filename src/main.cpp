@@ -374,7 +374,7 @@ int RunEditorAfterPaths(int argc, char* argv[], bool textSeamRequested,
     wc.title = "Molga Engine";
     wc.width = SCR_WIDTH;
     wc.height = SCR_HEIGHT;
-    auto host = EngineInit(wc);
+    auto host = EngineInit(wc, textDiagnostics);
     if (!host) return -1;
 
     ImGuiLayer::Init(*host);
