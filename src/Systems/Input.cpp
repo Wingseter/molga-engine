@@ -30,6 +30,7 @@ struct WindowInputState {
 };
 
 molga::WindowId g_mainWindowId = 0;
+std::uint64_t g_releaseAllCount = 0;
 std::unordered_map<molga::WindowId, WindowInputState> g_windows;
 std::unordered_map<molga::WindowId, PendingScroll> g_pendingScroll;
 
@@ -374,9 +375,12 @@ void Input::ApplySnapshot(const InputSnapshot& snapshot) {
 }
 
 void Input::ReleaseAll() {
+    ++g_releaseAllCount;
     InputSnapshot released;
     ApplySnapshot(released);
 }
+
+std::uint64_t Input::ReleaseAllCountForTesting() { return g_releaseAllCount; }
 
 void Input::ProcessKeyEvent(molga::WindowId sourceWindow, KeyCode key,
                             bool pressed) {
@@ -407,14 +411,20 @@ void Input::ProcessScrollEvent(molga::WindowId sourceWindow,
 }
 
 void Input::ProcessWindowFocus(molga::WindowId sourceWindow, bool focused) {
-    auto& state = g_windows[sourceWindow];
-    state.focused = focused;
     if (!focused) {
-        state.keys.fill(false);
-        state.mouseButtons.fill(false);
-        DiscardPendingScroll(sourceWindow);
+        ReleaseWindow(sourceWindow);
         if (sourceWindow == g_mainWindowId) ReleaseAll();
+        return;
     }
+    g_windows[sourceWindow].focused = true;
+}
+
+void Input::ReleaseWindow(molga::WindowId sourceWindow) {
+    auto& state = g_windows[sourceWindow];
+    state.focused = false;
+    state.keys.fill(false);
+    state.mouseButtons.fill(false);
+    DiscardPendingScroll(sourceWindow);
 }
 
 void Input::ProcessGamepadButtonEvent(GamepadButton button, bool pressed) {

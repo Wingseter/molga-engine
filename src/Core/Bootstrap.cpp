@@ -404,13 +404,14 @@ namespace {
 
 // 시퀀스가 소진되면 어떤 이벤트도 다시 처리되지 않는다. 지금 눌린 상태를 그대로 두면
 // 영원히 눌린 채 남는다. ReleaseAll만으로는 부족하다: 다음 Update/CaptureSnapshot이 창별
-// 원시 상태를 다시 읽어 키를 되살린다. 그래서 창마다 포커스 상실과 같은 해제를 한다.
+// 원시 상태를 다시 읽어 키를 되살린다. 그래서 창마다 원시 상태를 지운 뒤 합산 해제를 정확히
+// 한 번 한다(D3/B2). ProcessWindowFocus(false)를 쓰면 주 창에서 합산 해제가 한 번 더 난다.
 void ReleaseInputAfterSequenceExhaustion() {
     int count = 0;
     SDL_Window** windows = SDL_GetWindows(&count);
     if (windows) {
         for (int i = 0; i < count; ++i) {
-            Input::ProcessWindowFocus(SDL_GetWindowID(windows[i]), false);
+            Input::ReleaseWindow(SDL_GetWindowID(windows[i]));
         }
         SDL_free(windows);
     }

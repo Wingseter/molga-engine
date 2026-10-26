@@ -1647,6 +1647,23 @@ TEST_CASE("forward mapping rounds once in final window pixels for the numeric an
     CHECK(open.WindowPixelToCanvas(209.0, 100.0).has_value());
 }
 
+// 논리/물리 뷰포트 원점이 0이 아닌 변환. 다른 순방향 행은 모두 두 원점이 0이라, 논리 최소값을
+// 빼거나 물리 최소값을 더하는 항을 빠뜨려도 결과가 같다.
+TEST_CASE("forward mapping honours nonzero logical and physical viewport origins") {
+    auto mapping = AnchorMapping();
+    mapping.canvasToOutput.logicalViewport = CanvasRect(10.0, 20.0, 100.0, 100.0);
+    mapping.canvasToOutput.physicalViewport = PixelRectU32{5, 7, 100, 100};
+    // x: 출력 5 + (11.25 - 10) = 6.25 -> 10 + 12.5 = 22.5 -> 22,
+    //    출력 5 + (15.75 - 10) = 10.75 -> 10 + 21.5 = 31.5 -> 32.
+    // y: 출력 7 + (22.5 - 20) = 9.5 -> 20 + 28.5 = 48.5 -> 48,
+    //    출력 7 + (27.75 - 20) = 14.75 -> 20 + 44.25 = 64.25 -> 65.
+    CheckWindowRect(mapping.CanvasRectToWindowPixels(CanvasRect(11.25, 22.5, 4.5, 5.25)), 22,
+                    48, 10, 17);
+    // 커서 13.75 -> 출력 5 + 3.75 = 8.75 -> 10 + 17.5 = 27.5 -> 27.
+    CHECK(mapping.CanvasCursorXToWindowPixel(CanvasX(13.75)) == 27);
+    CheckRoundTrip(mapping, CanvasRect(40.0, 50.0, 4.0, 3.0));
+}
+
 TEST_CASE("forward mapping follows standalone, letterboxed, cropped and detached surfaces") {
     SUBCASE("standalone 1x letterbox") {
         // 800x600 창에 320x180, scale 2, content (80,120).

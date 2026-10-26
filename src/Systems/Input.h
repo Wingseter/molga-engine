@@ -147,6 +147,9 @@ public:
     static void ProcessScrollEvent(molga::WindowId sourceWindow,
                                    float xoffset, float yoffset);
     static void ProcessWindowFocus(molga::WindowId sourceWindow, bool focused);
+    // 창 하나를 포커스 잃은 상태로 만들고 그 창의 원시 키/버튼/대기 스크롤만 지운다. 합산
+    // 상태는 건드리지 않는다 — 여러 창을 지운 뒤 합산 해제를 정확히 한 번 하려는 호출자용이다.
+    static void ReleaseWindow(molga::WindowId sourceWindow);
     static void ProcessGamepadButtonEvent(GamepadButton button, bool pressed);
     static void ProcessGamepadAxisEvent(GamepadAxis axis, float value);
     static void ClearGamepad();
@@ -199,6 +202,9 @@ public:
                                     float xoffset, float yoffset);
     static InputSnapshot ConsumeScrollForTesting(
         molga::WindowId sourceWindow, bool pointerValid = true);
+    // 프로세스가 시작된 뒤 ReleaseAll이 불린 횟수. "정확히 한 번 해제"는 상태만으로는 보이지
+    // 않는다(해제는 멱등이다).
+    static std::uint64_t ReleaseAllCountForTesting();
 
 private:
     static constexpr int MAX_KEYS = 512;

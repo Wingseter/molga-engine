@@ -284,9 +284,12 @@ std::optional<NativeInputEvent> Translate(const SDL_Event& event,
 // Task 13.2 (D2=A): 받은 이벤트마다 감사 기록 하나. 지원하지 않는 종류/조작/장치는 행동할 수
 // 없는 Other다 — 조작, 활성, 축은 기본값이고 텍스트/전환은 없다.
 void CheckNonActionableOther(const std::optional<NativeInputEvent>& event, Uint32 nativeType,
-                             std::uint64_t sequence, molga::WindowId windowId) {
+                             std::uint64_t sequence, molga::WindowId windowId,
+                             std::uint64_t timestampNanoseconds = 0) {
     REQUIRE(event.has_value());
     CHECK(event->kind == NativeInputEventKind::Other);
+    // 감사 기록도 시각을 잃지 않는다.
+    CHECK(event->timestampNanoseconds == timestampNanoseconds);
     CHECK(event->nativeType == static_cast<std::uint32_t>(nativeType));
     CHECK(event->sequence == sequence);
     CHECK(event->windowId == windowId);
@@ -536,7 +539,8 @@ TEST_CASE("native translation copies key repeat and keeps signed wheel and axis 
 TEST_CASE("native translation records every other dequeued event as non-actionable audit") {
     SDL_Event quit{};
     quit.type = SDL_EVENT_QUIT;
-    CheckNonActionableOther(Translate(quit, 31), SDL_EVENT_QUIT, 31, 0);
+    quit.common.timestamp = 0x31000000000000ULL;
+    CheckNonActionableOther(Translate(quit, 31), SDL_EVENT_QUIT, 31, 0, 0x31000000000000ULL);
 
     // 창 범위 이벤트는 event.window의 창 id를 복사한다.
     SDL_Event resized{};
@@ -544,7 +548,9 @@ TEST_CASE("native translation records every other dequeued event as non-actionab
     resized.window.windowID = 12;
     resized.window.data1 = 640;
     resized.window.data2 = 480;
-    CheckNonActionableOther(Translate(resized, 32), SDL_EVENT_WINDOW_RESIZED, 32, 12);
+    resized.common.timestamp = 0x32000000000001ULL;
+    CheckNonActionableOther(Translate(resized, 32), SDL_EVENT_WINDOW_RESIZED, 32, 12,
+                            0x32000000000001ULL);
     SDL_Event destroyed{};
     destroyed.type = SDL_EVENT_WINDOW_DESTROYED;
     destroyed.window.windowID = 13;
@@ -1218,10 +1224,22 @@ TEST_CASE("an untaken batch refuses polling with one warning per outstanding bat
     Push(TaggedKey(SDL_EVENT_KEY_DOWN, window, SDL_SCANCODE_F15, kTag));
     host->PollEvents();
     CHECK(Input::CaptureSnapshot(window, 0.0f, 0.0f, false).keys[keyIndex]);
+    // 합산 상태에 누름 가장자리와 스크롤을 세운다. 거절된 폴링이 BeginFrame을 부르면 둘 다
+    // 사라진다 — 창별 원시 키만 보면 그 실수가 보이지 않는다.
+    Input::ProcessScrollEvent(window, 0.0f, 2.0f);
+    Input::Update();
+    REQUIRE(Input::GetKeyDown(Input::KeyCode::F15));
+    REQUIRE(Input::GetScrollY() == 2.0f);
+    const std::uint64_t sequenceBeforeRefusal =
+        molga::platform::PeekNativeInputSequenceForTesting();
     Push(TaggedKey(SDL_EVENT_KEY_UP, window, SDL_SCANCODE_F15, kTag + 1));
     host->PollEvents();
     host->PollEvents();
     CHECK(warnings() == 1U);
+    CHECK(Input::GetKeyDown(Input::KeyCode::F15));
+    CHECK(Input::GetScrollY() == 2.0f);
+    // 거절된 폴링은 번호도 예약하지 않는다.
+    CHECK(molga::platform::PeekNativeInputSequenceForTesting() == sequenceBeforeRefusal);
     // 거절된 폴링은 Input도 SDL 큐도 건드리지 않았다.
     CHECK(Input::CaptureSnapshot(window, 0.0f, 0.0f, false).keys[keyIndex]);
     CHECK(SDL_PeepEvents(nullptr, 0, SDL_PEEKEVENT, SDL_EVENT_KEY_UP, SDL_EVENT_KEY_UP) >= 1);
@@ -1360,7 +1378,10 @@ TEST_CASE("native sequence exhaustion clears Input edges and preserves the SDL q
 
         // 프로덕션 루프처럼 매 프레임 take 뒤 Input을 갱신한다. 해제가 창별 원시 상태까지
         // 닿지 않으면 다음 갱신이 누른 키를 다시 읽는다.
+        // 해제는 멱등이라 상태만으로는 "정확히 한 번"이 보이지 않는다. 횟수로 고정한다.
+        const std::uint64_t releasesBefore = Input::ReleaseAllCountForTesting();
         host->PollEvents();
+        CHECK(Input::ReleaseAllCountForTesting() == releasesBefore + 1U);
         const auto first = host->TakeNativeInputBatch();
         Input::Update();
         CHECK(first.events.empty());
@@ -1379,6 +1400,8 @@ TEST_CASE("native sequence exhaustion clears Input edges and preserves the SDL q
         (void)host->TakeNativeInputBatch();
         Input::Update();
         checkCleared();
+        // 뒤의 소진 폴링은 BeginFrame만 하고 다시 해제하지 않는다.
+        CHECK(Input::ReleaseAllCountForTesting() == releasesBefore + 1U);
 
         CHECK(observed == 0);
         CHECK(PeekNativeInputSequenceForTesting() == kMax);
@@ -1410,11 +1433,20 @@ TEST_CASE("the last native sequence is issued once and never wraps to zero") {
     REQUIRE(host);
     const auto window = host->WindowId();
     DrainHost(*host);
+    Input::ProcessWindowFocus(window, true);
     {
         ScopedNativeInputSequenceForTesting guard(kMax - 1);
         Push(TaggedKey(SDL_EVENT_KEY_DOWN, window, SDL_SCANCODE_F17, 0x7500000000000000ULL));
         Push(TaggedKey(SDL_EVENT_KEY_UP, window, SDL_SCANCODE_F17, 0x7500000000000001ULL));
+        const std::uint64_t releasesBefore = Input::ReleaseAllCountForTesting();
         host->PollEvents();
+        // MAX로 누름을 받은 바로 그 폴링에서 소진된다. 놓기는 큐에 남으므로 해제가 없으면
+        // F17이 영원히 눌린 채 남는다.
+        CHECK(Input::ReleaseAllCountForTesting() == releasesBefore + 1U);
+        Input::Update();
+        CHECK_FALSE(Input::GetKey(Input::KeyCode::F17));
+        CHECK_FALSE(Input::CaptureSnapshot(window, 0.0f, 0.0f, false)
+                        .keys[static_cast<std::size_t>(Input::KeyCode::F17)]);
         const auto batch = host->TakeNativeInputBatch();
         // 첫 예약이 MAX이고 그것으로 꺼낸 이벤트 하나만 들어온다. 다음 예약은 실패한다.
         REQUIRE(batch.events.size() == 1U);
