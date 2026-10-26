@@ -188,6 +188,7 @@ set(ENGINE_SOURCES
     src/Scripting/ScriptReloadService.cpp
     src/Scripting/BuiltinScripts.cpp
     src/Platform/NativeInputEvent.cpp
+    src/Platform/TextInputArbiter.cpp
     src/Platform/Platform.cpp
     src/Rendering/TextRenderer.cpp
     src/Core/Bootstrap.cpp

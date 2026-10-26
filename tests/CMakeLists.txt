@@ -581,6 +581,9 @@ molga_add_test(test_platform_sdl      test_platform_sdl.cpp)
 target_link_libraries(test_platform_sdl PRIVATE SDL3::SDL3)
 set_tests_properties(test_platform_sdl PROPERTIES
     LABELS "platform;sdl3")
+# Task 13.1: the platform-independent text-input arbiter against a recording mock
+# platform. No SDL, no display, no ICU session — a plain doctest executable.
+molga_add_test(test_text_input_arbiter test_text_input_arbiter.cpp)
 molga_add_test(test_gpu_sdl           test_gpu_sdl.cpp)
 set_tests_properties(test_gpu_sdl PROPERTIES
     LABELS "platform;gpu;sdlgpu")
