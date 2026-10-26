@@ -2373,7 +2373,84 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
   git commit -m "feat: add idempotent text input arbitration"
   ```
 
+#### Implementation record — Task 13.1 (2026-10-26)
+
+Orchestrated as plan → plan review → implementation → implementation review:
+- **Execution plan:** [`execution/13.1-text-input-arbiter.md`](execution/13.1-text-input-arbiter.md), by Fable 5.1.
+- **Plan review:** [`execution/13.1-plan-review.md`](execution/13.1-plan-review.md), by Opus 5.5. Approved with
+  changes; the 4 blocking items were folded into the plan.
+- **Implementation:** Opus 5.5.
+- **Implementation review:** [`execution/13.1-implementation-review.md`](execution/13.1-implementation-review.md),
+  by gpt-6-astra, standing in for Fable 5.1 after its quota ran out.
+
+| Commit | Content |
+|---|---|
+| `e00003d` | Execution plan and plan review |
+| `cf7032a` | `TextInputOwner.h` value types (authority, request, token, area, transition), `NativeTextEvent.h`, `NativeInputEvent::{text,textInputOwnerTransition}`, `ITextInputPlatform`, the process-global non-wrapping owner-generation CAS allocator with scoped/peek test hooks, `TextInputArbiter`, and `tests/test_text_input_arbiter.cpp` (18 cases) |
+| `f184fdd` | Test hardening after the implementation review: exact-stamp `Accepts` clauses, the Clear/Stop failure matrix on every retirement path, the max watermark, and the `Accepted()` truth table. Now 23 cases / 802 assertions; no production change |
+| (this commit) | This record, the implementation review, and `docs/now_going.md` |
+
+**Decisions (orchestrator, 2026-10-26; rationale in the execution plan §10).**
+- **Q1 = B.** `Applied` means the requested end state was reached. A Clear/Stop failure is reported only through an
+  Error diagnostic. `PlatformFailed` is returned only when Start or SetArea fails.
+- **Q2 = A.** Retiring an owner clears the stored area. `SetOwner` never calls the area API.
+- **Q3 = A.** Exhausting the owner-generation allocator when the window has no owner leaves the boundary unpublished.
+- **Q4 = B.** A malformed request returns `Rejected` with one `ReferenceInvalid` Warning. Priority contention stays
+  silent.
+- **Q5 = A.** A platform failure is reported as an Error `TextInputUnavailable`. Exhaustion is a Blocker.
+- **Q6 = A.** The window-destruction erase API is deferred to 13.2.
+- **Q7 = A.** A test's "unverified runtime" request is encoded as `EditorBridge` authority. The enum is unchanged.
+
+**Deviations.**
+- **Private helpers.** Added a non-const `Find`, `RetireWithBoundary` (shared by Release and focus loss), and
+  diagnostic builders. Per-window state is exactly the four planned fields.
+- **Diagnostic order on generation exhaustion with an old owner:** Clear/Stop Errors first, then the Blocker.
+- **The 3×3 failure matrix is a fresh-fixture loop, not SUBCASEs.** doctest runs only one sibling SUBCASE per pass.
+- **The plan's single feature commit was followed by one test-only hardening commit.**
+
+**Verification (macOS arm64).**
+
+| Run | Result |
+|---|---|
+| Full `ctest --preset debug` on `cf7032a` | 112/112 |
+| Full `ctest --preset release` on `cf7032a` | 112/112 |
+| asan, `test_text_input_arbiter` + `test_ui_input/focus/frame` + `test_platform_sdl` | 5/5, with `ASAN_OPTIONS=new_delete_type_mismatch=0` |
+| ubsan, same 5 tests | 5/5 |
+| `test_text_input_arbiter` on `f184fdd` (debug, asan, ubsan) | 23 cases / 802 assertions |
+
+Mutations:
+- **Implementer:** 10 of 10 killed.
+- **Reviewer, first pass:** 12 mutants, 7 killed and 5 survived.
+- **After `f184fdd`:** all surviving reviewer mutants are killed, with forced object rebuilds.
+
+Source gates:
+- no SDL identifiers in the touched files;
+- no compiled caller of the SDL text lifecycle APIs;
+- no `fetch_add` in the allocator;
+- no second text queue.
+
+**Carried forward** (also written under each owning task's heading):
+- **13.2:**
+  - Stamp text through `StampForCurrentOwner` before the observer.
+  - Call `OnWindowFocusLost(windowId, sequence)` on `WindowFocus(false)`.
+  - Map `text`/`textInputOwnerTransition` in `MapNativeInputBatch`.
+  - Implement `SdlTextInputPlatform : ITextInputPlatform`.
+  - Add the window-destruction erase (Q6). It resets the boundary to 0, which is safe only because SDL3 never reuses
+    window ids.
+  - `TextDiagnosticRateLimitKey` ignores severity, so an earlier Error can hide a later Blocker.
+- **13.3:**
+  - Re-request ownership after a focus-loss retirement.
+  - A token is a value, not a capability.
+  - `Rejected` is silent under contention.
+- **14.1:** the production ledger keys on `boundaryPublished` and a strictly greater `boundarySequence`.
+- **14.3:**
+  - Call `SetArea` against arbiter state every frame, never against a caller cache.
+  - Ownership is `Accepted() && current == requested`.
+  - Retrying after a failed Start costs one generation and one Error per frame.
+
 ### Task 13.2: Make `EngineHost` own one strictly ordered native event vector and arbiter
+
+**Inherited from Task 13.1 (landed 2026-10-26):** see the "Carried forward" list in the Task 13.1 implementation record (text stamping, `OnWindowFocusLost`, batch mapping, `SdlTextInputPlatform : ITextInputPlatform`, window-destroy erase per Q6, logger rate-limit key).
 
 **Files:**
 
@@ -2779,6 +2856,8 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
 
 ### Task 13.3: Make the engine-owned ImGui bridge obey the arbiter
 
+**Inherited from Task 13.1 (landed 2026-10-26):** the bridge must re-request ownership after a focus-loss retirement; a token is a value, not a capability; `Rejected` is silent under contention; an "unverified" runtime request is `EditorBridge` authority (13.1 Q7).
+
 **Files:**
 
 - Create: `src/Editor/ThirdParty/imgui_impl_sdl3_molga.cpp`
@@ -2925,6 +3004,8 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
   ```
 
 ### Task 14.1: Implement grapheme-safe runtime text editing as a one-event handler
+
+**Inherited from Task 13.1 (landed 2026-10-26):** the ledger keys on `boundaryPublished` and a strictly greater `boundarySequence`; an equal-boundary non-identical transition is `ReferenceInvalid`.
 
 **Files:**
 
@@ -3523,6 +3604,8 @@ Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
   ```
 
 ### Task 14.3: Map Game View IME areas and enforce runtime/editor owner lifecycle
+
+**Inherited from Task 13.1 (landed 2026-10-26):** the area store is empty after every owner change (13.1 Q2): call `SetArea` with the current mapped area every frame against arbiter state; ownership is `Accepted() && current == requested` (13.1 Q1 = B); failed-Start retries cost one generation + one Error per frame.
 
 **Files:**
 
