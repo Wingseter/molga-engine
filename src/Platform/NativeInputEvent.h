@@ -27,8 +27,10 @@ enum class NativeInputEventKind : std::uint8_t {
 // SDL이 준 이벤트 하나를 **값으로** 옮긴 기록. SDL 타입도, 살아 있는 장치 상태를
 // 다시 읽는 접근자도 들지 않는다 — 한 배치는 정확히 그 순간의 값을 담는다.
 //
-// Task 13.1 Step 4b의 모양이다. `text`와 `textInputOwnerTransition`은 13.2의
-// 호스트가 채운다.
+// Task 13.2: 호스트가 꺼낸 이벤트마다 정확히 하나다. UI가 쓰지 않는 종류, 지원하지 않는
+// 조작, 선택되지 않은 장치도 행동할 수 없는 Other 감사 기록으로 남는다(nativeType과
+// sequence만 의미가 있다). `text`와 `textInputOwnerTransition`은 호스트가 관찰자 호출
+// **전에** 채우고, 그 뒤로는 바뀌지 않는다.
 struct NativeInputEvent {
     // 프로세스 전역 단조 할당기가 낸 0이 아닌 값. 순서의 근거는 이 값이다.
     std::uint64_t sequence = 0;
@@ -51,10 +53,14 @@ struct NativeInputEvent {
     NativeKeyModifiers keyModifiers;
     // 눌림, 또는 창 활성.
     bool active = false;
-    // 텍스트/편집 종류만 든다. 호스트가 StampForCurrentOwner를 거쳐 채운다(13.2).
+    // 텍스트/편집 종류만 든다. 번역이 UTF-8을 깊이 복사하고, 호스트가 StampForCurrentOwner로
+    // ingest 시각의 소유자를 찍는다(13.2).
     std::optional<NativeTextEvent> text;
-    // WindowFocus(비활성)에 붙는 소유자 전환. 같은 이벤트 자리에서 한 번 적용된다(13.2/14.1).
+    // SDL_EVENT_WINDOW_FOCUS_LOST마다 붙는 소유자 전환. 소유자가 없어도 값이 있다(NoChange,
+    // 게시 없음). 다른 종류는 nullopt다. 같은 이벤트 자리에서 한 번 적용된다(13.2/14.1).
     std::optional<TextInputOwnerTransition> textInputOwnerTransition;
+    // SDL event.key.repeat. 키 종류만 참일 수 있다. 반복은 포커스 활성화를 만들지 않는다(13.2 D7).
+    bool keyRepeat = false;
 };
 
 // 한 창의 배치 시작 씨앗. 배치의 **어떤** 이벤트보다 앞선 값이다.

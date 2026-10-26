@@ -18,6 +18,7 @@
 #include "Systems/Input.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
@@ -37,6 +38,22 @@ void ReportShutdownBlocker(molga::text::TextDiagnosticSink& sink,
     diagnostic.code = molga::text::TextDiagnosticCode::ReferenceInvalid;
     diagnostic.severity = molga::text::TextSeverity::Error;
     diagnostic.subsystem = "engine.shutdown";
+    diagnostic.message = std::move(message);
+    diagnostic.remediation = std::move(remediation);
+    sink.Report(std::move(diagnostic));
+}
+
+// ── Task 13.2: 입력 폴링의 진단은 Log가 아니라 init sink로 간다 ────────────
+constexpr const char* kPlatformInputSubsystem = "platform.input";
+
+void ReportPlatformInput(molga::text::TextDiagnosticSink& sink,
+                         molga::text::TextDiagnosticCode code,
+                         molga::text::TextSeverity severity, std::string message,
+                         std::string remediation) {
+    molga::text::TextDiagnostic diagnostic;
+    diagnostic.code = code;
+    diagnostic.severity = severity;
+    diagnostic.subsystem = kPlatformInputSubsystem;
     diagnostic.message = std::move(message);
     diagnostic.remediation = std::move(remediation);
     sink.Report(std::move(diagnostic));
@@ -169,22 +186,30 @@ namespace detail {
 
 std::optional<molga::platform::NativeInputEvent> TranslateNativeInputEvent(
     const void* rawSdlEvent, std::uint64_t sequence,
-    const NativeTranslateContext& context) noexcept {
-    if (rawSdlEvent == nullptr) return std::nullopt;
+    const NativeTranslateContext& context) {
+    // 0은 "번호 없음"이다. 번호 없는 이벤트를 값으로 만들면 순서의 근거가 사라진다.
+    if (rawSdlEvent == nullptr || sequence == 0) return std::nullopt;
     const SDL_Event& event = *static_cast<const SDL_Event*>(rawSdlEvent);
     using molga::platform::NativeInputEvent;
     using molga::platform::NativeInputEventKind;
+    using molga::platform::NativeTextEvent;
+    using molga::platform::NativeTextEventKind;
 
+    // 기본값이 곧 행동할 수 없는 Other 감사 기록이다: 조작/활성/축은 기본값이고,
+    // nativeType과 sequence만 남는다. 아래의 지원하지 않는 갈래는 이 값을 그대로 돌려준다.
     NativeInputEvent native;
     native.sequence = sequence;
     native.timestampNanoseconds = event.common.timestamp;
     native.nativeType = event.type;
+    // 창 범위 이벤트만 event.window를 읽는다. 다른 유니온 갈래에서 창 id를 읽지 않는다.
+    if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST) {
+        native.windowId = event.window.windowID;
+    }
 
     switch (event.type) {
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             native.kind = NativeInputEventKind::WindowFocus;
-            native.windowId = event.window.windowID;
             native.active = event.type == SDL_EVENT_WINDOW_FOCUS_GAINED;
             return native;
         case SDL_EVENT_MOUSE_MOTION:
@@ -195,10 +220,11 @@ std::optional<molga::platform::NativeInputEvent> TranslateNativeInputEvent(
             return native;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
-            const Input::MouseButton button = ToMouseButton(event.button.button);
-            if (button == Input::MouseButton::Unknown) return std::nullopt;
-            native.kind = NativeInputEventKind::PointerButton;
             native.windowId = event.button.windowID;
+            const Input::MouseButton button = ToMouseButton(event.button.button);
+            // 알 수 없는 버튼은 자기 창의 Other다. 버튼인 척하지 않는다.
+            if (button == Input::MouseButton::Unknown) return native;
+            native.kind = NativeInputEventKind::PointerButton;
             native.x = event.button.x;
             native.y = event.button.y;
             native.control = static_cast<std::uint32_t>(button);
@@ -228,15 +254,18 @@ std::optional<molga::platform::NativeInputEvent> TranslateNativeInputEvent(
             native.keyModifiers.alt = (event.key.mod & SDL_KMOD_ALT) != 0;
             native.keyModifiers.gui = (event.key.mod & SDL_KMOD_GUI) != 0;
             native.active = event.type == SDL_EVENT_KEY_DOWN;
+            native.keyRepeat = event.key.repeat;
             return native;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         case SDL_EVENT_GAMEPAD_BUTTON_UP: {
+            // 열린 장치가 아니거나 알 수 없는 버튼이면 창 없는 Other다. 다른 장치의
+            // 버튼이 행동이 되지 않는다.
             if (context.gamepadInstanceId == 0 ||
                 event.gbutton.which != context.gamepadInstanceId) {
-                return std::nullopt;
+                return native;
             }
             const Input::GamepadButton button = ToGamepadButton(event.gbutton.button);
-            if (button == Input::GamepadButton::Unknown) return std::nullopt;
+            if (button == Input::GamepadButton::Unknown) return native;
             native.kind = NativeInputEventKind::GamepadButton;
             native.windowId = context.gamepadWindowId;
             native.control = static_cast<std::uint32_t>(button);
@@ -246,18 +275,47 @@ std::optional<molga::platform::NativeInputEvent> TranslateNativeInputEvent(
         case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
             if (context.gamepadInstanceId == 0 ||
                 event.gaxis.which != context.gamepadInstanceId) {
-                return std::nullopt;
+                return native;
             }
             const Input::GamepadAxis axis = ToGamepadAxis(event.gaxis.axis);
-            if (axis == Input::GamepadAxis::Unknown) return std::nullopt;
+            if (axis == Input::GamepadAxis::Unknown) return native;
             native.kind = NativeInputEventKind::GamepadAxis;
             native.windowId = context.gamepadWindowId;
             native.control = static_cast<std::uint32_t>(axis);
             native.axisValue = NormalizeGamepadAxis(axis, event.gaxis.value);
             return native;
         }
+        case SDL_EVENT_TEXT_INPUT: {
+            native.kind = NativeInputEventKind::TextCommit;
+            native.windowId = event.text.windowID;
+            NativeTextEvent text;
+            text.sequence = sequence;
+            text.windowId = native.windowId;
+            text.timestampNanoseconds = event.text.timestamp;
+            text.kind = NativeTextEventKind::Commit;
+            // SDL 포인터는 남기지 않는다. 널(합성/잘못된 이벤트)은 빈 문자열이다.
+            text.utf8 = event.text.text ? event.text.text : "";
+            native.text = std::move(text);
+            return native;
+        }
+        case SDL_EVENT_TEXT_EDITING: {
+            native.kind = NativeInputEventKind::TextEditing;
+            native.windowId = event.edit.windowID;
+            NativeTextEvent text;
+            text.sequence = sequence;
+            text.windowId = native.windowId;
+            text.timestampNanoseconds = event.edit.timestamp;
+            text.kind = NativeTextEventKind::Editing;
+            text.utf8 = event.edit.text ? event.edit.text : "";
+            // SDL 범위는 UTF-8 **문자** 수다. -1이나 텍스트를 넘는 값도 그대로 둔다 —
+            // 판정과 변환은 14.x의 유니코드 편집 경계가 한다.
+            text.editingStartUtf8Characters = event.edit.start;
+            text.editingLengthUtf8Characters = event.edit.length;
+            native.text = std::move(text);
+            return native;
+        }
         default:
-            return std::nullopt;
+            return native;
     }
 }
 
@@ -342,133 +400,200 @@ EngineHost::~EngineHost() {
     SDL_Quit();
 }
 
+namespace {
+
+// 시퀀스가 소진되면 어떤 이벤트도 다시 처리되지 않는다. 지금 눌린 상태를 그대로 두면
+// 영원히 눌린 채 남는다. ReleaseAll만으로는 부족하다: 다음 Update/CaptureSnapshot이 창별
+// 원시 상태를 다시 읽어 키를 되살린다. 그래서 창마다 포커스 상실과 같은 해제를 한다.
+void ReleaseInputAfterSequenceExhaustion() {
+    int count = 0;
+    SDL_Window** windows = SDL_GetWindows(&count);
+    if (windows) {
+        for (int i = 0; i < count; ++i) {
+            Input::ProcessWindowFocus(SDL_GetWindowID(windows[i]), false);
+        }
+        SDL_free(windows);
+    }
+    Input::ReleaseAll();
+}
+
+// 번호 하나를 받은 SDL 이벤트 하나의 ingest: 번역 -> 도장/전환/지움 -> 관찰자 -> Input -> 추가.
+void IngestNativeEvent(EngineHost::Impl& impl, const SDL_Event& event,
+                       std::uint64_t sequence) {
+    molga::detail::NativeTranslateContext context;
+    context.gamepadInstanceId = static_cast<std::uint32_t>(impl.gamepadId);
+    if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+        event.type == SDL_EVENT_GAMEPAD_BUTTON_UP ||
+        event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+        SDL_Window* focus = SDL_GetKeyboardFocus();
+        context.gamepadWindowId = focus ? SDL_GetWindowID(focus) : 0;
+    }
+    // 관찰자에게 보이는 값은 이 지역 값 하나다. 벡터 원소를 가리키면 추가가 재할당할 때
+    // 참조가 죽는다. 추가는 관찰과 Input 갱신이 끝난 뒤 이동으로 한 번 한다.
+    std::optional<molga::platform::NativeInputEvent> metadata =
+        molga::detail::TranslateNativeInputEvent(&event, sequence, context);
+    // D2=A에서 번호 있는 실제 이벤트는 언제나 값이 된다. 여기의 nullopt는 계약 위반이다:
+    // 메타데이터를 지어내지 않고 도장/관찰/추가만 건너뛰며, 일반 Input은 그대로 처리한다.
+    assert(metadata.has_value());
+    if (metadata) {
+        // 도장은 관찰자보다 먼저다. 관찰자 안의 소유자 변경은 이미 찍힌 값을 바꾸지 못한다.
+        if (metadata->text) {
+            metadata->text =
+                impl.textInput.StampForCurrentOwner(std::move(*metadata->text));
+        }
+        // 소유자가 없어도 전환 값을 붙인다(NoChange). 14.1은 게시되지 않은 전환을 무시한다.
+        if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+            metadata->textInputOwnerTransition = impl.textInput.OnWindowFocusLost(
+                metadata->windowId, metadata->sequence);
+        }
+        // 폴링한 DESTROYED의 핸들은 이미 무효다. 상태만 지운다(닫기 요청은 파괴가 아니다).
+        if (event.type == SDL_EVENT_WINDOW_DESTROYED) {
+            impl.textInput.OnWindowDestroyed(metadata->windowId);
+        }
+        if (impl.eventObserver) impl.eventObserver(&event, *metadata);
+    }
+
+    switch (event.type) {
+        case SDL_EVENT_QUIT:
+            impl.closeRequested = true;
+            break;
+        case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+            if (event.window.windowID == SDL_GetWindowID(impl.window)) {
+                impl.closeRequested = true;
+            }
+            break;
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            Input::ProcessWindowFocus(event.window.windowID, true);
+            break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            Input::ProcessWindowFocus(event.window.windowID, false);
+            break;
+        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+            // SDL_GPU swapchain dimensions are acquired per-frame. No
+            // mutable global viewport state is carried across resizes.
+            break;
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
+            Input::ProcessKeyEvent(
+                event.key.windowID,
+                static_cast<Input::KeyCode>(event.key.scancode),
+                event.type == SDL_EVENT_KEY_DOWN);
+            break;
+        case SDL_EVENT_MOUSE_MOTION:
+            Input::ProcessPointerMotion(event.motion.windowID,
+                                        event.motion.x, event.motion.y);
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP: {
+            const Input::MouseButton button = ToMouseButton(event.button.button);
+            if (button != Input::MouseButton::Unknown) {
+                Input::ProcessMouseButtonEvent(
+                    event.button.windowID, button,
+                    event.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+            }
+            break;
+        }
+        case SDL_EVENT_MOUSE_WHEEL:
+            if (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
+                Input::ProcessScrollEvent(event.wheel.windowID,
+                                          -event.wheel.x, -event.wheel.y);
+            } else {
+                Input::ProcessScrollEvent(event.wheel.windowID,
+                                          event.wheel.x, event.wheel.y);
+            }
+            break;
+        case SDL_EVENT_GAMEPAD_ADDED:
+            OpenFirstGamepad(impl);
+            break;
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            if (impl.gamepad && event.gdevice.which == impl.gamepadId) {
+                CloseGamepad(impl);
+                OpenFirstGamepad(impl);
+            }
+            break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        case SDL_EVENT_GAMEPAD_BUTTON_UP:
+            if (event.gbutton.which == impl.gamepadId) {
+                const Input::GamepadButton button =
+                    ToGamepadButton(event.gbutton.button);
+                if (button != Input::GamepadButton::Unknown) {
+                    Input::ProcessGamepadButtonEvent(
+                        button, event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
+                }
+            }
+            break;
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+            if (event.gaxis.which == impl.gamepadId) {
+                const Input::GamepadAxis axis = ToGamepadAxis(event.gaxis.axis);
+                if (axis != Input::GamepadAxis::Unknown) {
+                    Input::ProcessGamepadAxisEvent(
+                        axis, NormalizeGamepadAxis(axis, event.gaxis.value));
+                }
+            }
+            break;
+        default:
+            break;
+    }
+
+    if (!metadata) return;
+    // 추가 경계의 계약: 0이 아니고 배치 안에서 엄격 증가하며, 텍스트의 안쪽 시퀀스는
+    // 바깥과 같다. 위반은 디버그 빌드에서 바로 멈춘다.
+    assert(metadata->sequence != 0);
+    assert(impl.pendingBatch.events.empty() ||
+           impl.pendingBatch.events.back().sequence < metadata->sequence);
+    assert(!metadata->text || (metadata->text->sequence == metadata->sequence &&
+                               metadata->text->windowId == metadata->windowId));
+    // Input에 먹인 뒤 정확히 한 번 덧붙인다.
+    impl.pendingBatch.events.push_back(std::move(*metadata));
+}
+
+} // namespace
+
 void EngineHost::PollEvents() {
     if (!impl_) return;
-    // 앞 배치를 가져가지 않았다. Input 상태도 SDL 큐도 건드리지 않는다.
+    // 앞 배치를 가져가지 않았다. Input 상태도 SDL 큐도 시퀀스도 건드리지 않는다.
+    // 소진 처리보다도 앞선다: 거절된 폴링은 아무것도 바꾸지 않는다.
     if (!impl_->batchTaken) {
         if (!impl_->untakenReported) {
             impl_->untakenReported = true;
-            Log::Warn("EngineHost",
-                      "PollEvents was called while the previous native input "
-                      "batch was never taken; call TakeNativeInputBatch() once "
-                      "per poll");
+            ReportPlatformInput(
+                impl_->diagnostics,
+                molga::text::TextDiagnosticCode::ReferenceInvalid,
+                molga::text::TextSeverity::Warning,
+                "PollEvents was called while the previous native input batch "
+                "was never taken; nothing was polled",
+                "call TakeNativeInputBatch() exactly once per poll");
         }
         return;
     }
     impl_->pendingBatch = {};
     BuildSurfaceStarts(impl_->pendingBatch);
+    // 거절되지 않은 폴링마다 정확히 한 번. 소진된 폴링도 프레임 가장자리와 스크롤이
+    // 흘러가야 한다.
     Input::BeginFrame();
+
+    // ── Task 13.2 D3=C: 시퀀스는 꺼내기 **전에** 예약한다 ──────────────────
+    // 꺼낸 뒤에 실패하면 번호 없는 이벤트를 버리거나 되돌려야 한다. 큐가 비어 예약이
+    // 쓰이지 않으면 그 번호는 건너뛴다: 계약은 인접이 아니라 엄격 증가와 유일성이다.
+    std::optional<std::uint64_t> sequence =
+        molga::platform::AcquireNativeInputSequence();
     SDL_Event event;
-    while (SDL_PollEvent(&event)) {
-        // 메타데이터(시퀀스)를 먼저 만든다. UI가 보지 않는 종류도 시퀀스는 쓴다.
-        const std::optional<std::uint64_t> sequence =
-            molga::platform::AcquireNativeInputSequence();
-        std::optional<molga::platform::NativeInputEvent> native;
-        if (sequence) {
-            molga::detail::NativeTranslateContext context;
-            context.gamepadInstanceId = static_cast<std::uint32_t>(impl_->gamepadId);
-            if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
-                event.type == SDL_EVENT_GAMEPAD_BUTTON_UP ||
-                event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
-                SDL_Window* focus = SDL_GetKeyboardFocus();
-                context.gamepadWindowId = focus ? SDL_GetWindowID(focus) : 0;
-            }
-            native = molga::detail::TranslateNativeInputEvent(&event, *sequence, context);
-        } else if (!impl_->sequenceExhaustionReported) {
-            impl_->sequenceExhaustionReported = true;
-            Log::Error("EngineHost",
-                       "the native input sequence is exhausted; input events "
-                       "are no longer ordered and polling stops");
-        }
-
-        if (impl_->eventObserver) impl_->eventObserver(&event);
-
-        switch (event.type) {
-            case SDL_EVENT_QUIT:
-                impl_->closeRequested = true;
-                break;
-            case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-                if (event.window.windowID == SDL_GetWindowID(impl_->window)) {
-                    impl_->closeRequested = true;
-                }
-                break;
-            case SDL_EVENT_WINDOW_FOCUS_GAINED:
-                Input::ProcessWindowFocus(event.window.windowID, true);
-                break;
-            case SDL_EVENT_WINDOW_FOCUS_LOST:
-                Input::ProcessWindowFocus(event.window.windowID, false);
-                break;
-            case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-                // SDL_GPU swapchain dimensions are acquired per-frame. No
-                // mutable global viewport state is carried across resizes.
-                break;
-            case SDL_EVENT_KEY_DOWN:
-            case SDL_EVENT_KEY_UP:
-                Input::ProcessKeyEvent(
-                    event.key.windowID,
-                    static_cast<Input::KeyCode>(event.key.scancode),
-                    event.type == SDL_EVENT_KEY_DOWN);
-                break;
-            case SDL_EVENT_MOUSE_MOTION:
-                Input::ProcessPointerMotion(event.motion.windowID,
-                                            event.motion.x, event.motion.y);
-                break;
-            case SDL_EVENT_MOUSE_BUTTON_DOWN:
-            case SDL_EVENT_MOUSE_BUTTON_UP: {
-                const Input::MouseButton button = ToMouseButton(event.button.button);
-                if (button != Input::MouseButton::Unknown) {
-                    Input::ProcessMouseButtonEvent(
-                        event.button.windowID, button,
-                        event.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
-                }
-                break;
-            }
-            case SDL_EVENT_MOUSE_WHEEL:
-                if (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
-                    Input::ProcessScrollEvent(event.wheel.windowID,
-                                              -event.wheel.x, -event.wheel.y);
-                } else {
-                    Input::ProcessScrollEvent(event.wheel.windowID,
-                                              event.wheel.x, event.wheel.y);
-                }
-                break;
-            case SDL_EVENT_GAMEPAD_ADDED:
-                OpenFirstGamepad(*impl_);
-                break;
-            case SDL_EVENT_GAMEPAD_REMOVED:
-                if (impl_->gamepad && event.gdevice.which == impl_->gamepadId) {
-                    CloseGamepad(*impl_);
-                    OpenFirstGamepad(*impl_);
-                }
-                break;
-            case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-            case SDL_EVENT_GAMEPAD_BUTTON_UP:
-                if (event.gbutton.which == impl_->gamepadId) {
-                    const Input::GamepadButton button =
-                        ToGamepadButton(event.gbutton.button);
-                    if (button != Input::GamepadButton::Unknown) {
-                        Input::ProcessGamepadButtonEvent(
-                            button, event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
-                    }
-                }
-                break;
-            case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-                if (event.gaxis.which == impl_->gamepadId) {
-                    const Input::GamepadAxis axis = ToGamepadAxis(event.gaxis.axis);
-                    if (axis != Input::GamepadAxis::Unknown) {
-                        Input::ProcessGamepadAxisEvent(
-                            axis, NormalizeGamepadAxis(axis, event.gaxis.value));
-                    }
-                }
-                break;
-            default:
-                break;
-        }
-
-        // Input에 먹인 뒤 정확히 한 번 덧붙인다.
-        if (native) impl_->pendingBatch.events.push_back(*native);
-        // 시퀀스가 소진되면 값을 게시하지 않고 폴링을 멈춘다.
-        if (!sequence) break;
+    while (sequence && SDL_PollEvent(&event)) {
+        IngestNativeEvent(*impl_, event, *sequence);
+        sequence = molga::platform::AcquireNativeInputSequence();
+    }
+    if (!sequence && !impl_->sequenceExhaustionReported) {
+        impl_->sequenceExhaustionReported = true;
+        ReleaseInputAfterSequenceExhaustion();
+        ReportPlatformInput(
+            impl_->diagnostics,
+            molga::text::TextDiagnosticCode::TextInputUnavailable,
+            molga::text::TextSeverity::Blocker,
+            "the native input sequence is exhausted; no further native event "
+            "can be ordered, so polling dequeues nothing (queued quit and close "
+            "requests can no longer be honoured) and held input was released",
+            "restart the process; an application waiting on quit or close "
+            "events must be terminated externally");
     }
     impl_->batchTaken = false;
 }
