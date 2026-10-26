@@ -1718,6 +1718,12 @@ TEST_CASE("forward mapping follows standalone, letterboxed, cropped and detached
         clipped.ClipVisibleWindowPixels(0.0, 0.0, 100.0, 100.0);
         CheckWindowRect(clipped.CanvasRectToWindowPixels(CanvasRect(100, 50, 10, 10)), 200, 100,
                         20, 20);
+        // 클립의 최소 가장자리가 사각형 안쪽에 있어도 자르지 않는다. 위 행은 최대 가장자리만
+        // 사각형 안을 지나므로, 최소 쪽만 클립으로 바꾸는 실수는 여기서만 드러난다.
+        auto minClipped = *detached;
+        minClipped.ClipVisibleWindowPixels(205.0, 105.0, 640.0, 360.0);
+        CheckWindowRect(minClipped.CanvasRectToWindowPixels(CanvasRect(100, 50, 10, 10)), 200,
+                        100, 20, 20);
         CheckWindowRect(detached->CanvasRectToWindowPixels(CanvasRect(310, 170, 20, 20)), 620,
                         340, 20, 20);
     }
