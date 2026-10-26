@@ -1145,13 +1145,28 @@ int RunRuntimeAfterPaths(int argc, char* argv[], bool textSeamRequested,
         if (uiWindow != 0 && uiLogicalViewport) {
             if (smoke->enabled) {
                 // 스모크의 창은 보이지 않는다: 호스트 배치는 쓰지 않고 합성 클릭만 쓴다.
+                // Task 13.2 D10: 포인터 씨앗은 무효, 네이티브 포커스는 거짓이다. 이것은
+                // UIFrameInput의 기본값 그대로이고 아래 대입은 그 사실을 적어 둘 뿐이다 —
+                // 숨긴 창에 참 포커스를 지어내면 키보드 활성화/텍스트 경로를 검증하는 대신
+                // 가린다. 합성 이벤트는 호스트와 같은 전역 할당자의 한 흐름으로 남는다.
                 molga::ui::UIFrameInput synthetic;
                 synthetic.windowId = uiWindow;
+                synthetic.pointerAtBatchStart = {};
+                synthetic.pointerAtBatchStartValid = false;
+                synthetic.nativeWindowFocusedAtBatchStart = false;
                 uiInput = std::move(synthetic);
             } else {
                 const molga::GraphicsDevice* uiDevice = molga::GraphicsDevice::Current();
+                // Task 13.2 D9: 이 창의 전체 물리 픽셀 경계. 크기가 양수가 아니면 빈 경계로
+                // 두어 순방향(IME) 매핑만 실패하게 한다.
+                const molga::PixelRectU32 uiWindowBounds =
+                    windowMetrics.pixelWidth > 0 && windowMetrics.pixelHeight > 0
+                        ? molga::PixelRectU32{
+                              0, 0, static_cast<std::uint32_t>(windowMetrics.pixelWidth),
+                              static_cast<std::uint32_t>(windowMetrics.pixelHeight)}
+                        : molga::PixelRectU32{};
                 const auto mapping = molga::ui::MakeStandaloneSurfaceMapping(
-                    presentation, uiDevice ? uiDevice->Generation() : 0);
+                    presentation, uiDevice ? uiDevice->Generation() : 0, uiWindowBounds);
                 // 점 -> 물리 픽셀 배율은 호스트 포인터 씨앗과 같은 SDL 밀도 하나다.
                 const auto pixelsPerPoint =
                     molga::ResolveWindowPixelsPerPoint(windowMetrics);

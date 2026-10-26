@@ -39,6 +39,10 @@ struct UISurfaceCoordinateMapping {
     double visibleWindowPixelMinY = 0.0;
     double visibleWindowPixelMaxX = 0.0;
     double visibleWindowPixelMaxY = 0.0;
+    // 표면이 그려지는 SDL 창 전체의 물리 픽셀 경계(Task 13.2 D9). 보이는 패널/자식 클립과
+    // 다른 값이다: 클립은 포인터 hit 유효성을 정하고, 이 경계는 IME 사각형을 자른다. 둘을
+    // 섞으면 스크롤바 밑의 입력창 후보 창이 엉뚱한 자리로 밀린다.
+    molga::PixelRectU32 sdlWindowBoundsPixels;
 
     // 창 물리 픽셀 -> 캔버스 논리점. 반열린 content 밖/보이는 영역 밖/비유한/넘침은
     // nullopt다(클램프 없음).
@@ -51,21 +55,42 @@ struct UISurfaceCoordinateMapping {
     // 않는다(fail-closed).
     void ClipVisibleWindowPixels(double minX, double minY, double maxX,
                                  double maxY) noexcept;
+
+    // ── Task 13.2 D9: 순방향(캔버스 -> 창 물리 픽셀) ─────────────────────────
+    // WindowPixelToCanvas와 **같은** canvasToOutput 뷰포트, 출력 원점, 축별 배율을 넓은 double
+    // 연속 변환으로 쓴다. 중간 출력 픽셀에서 반올림하지 않고, 최종 창 픽셀 공간에서 최소는
+    // floor, 최대는 ceil로 한 번만 바깥쪽으로 반올림한 뒤 sdlWindowBoundsPixels(보이는 클립이
+    // 아니다)와 교집합한다. 0 이하 크기, 빈 뷰포트, 비유한 원점/결과, 양수가 아닌 배율,
+    // 빈 교집합, uint32로 표현되지 않는 원점/크기/먼 가장자리는 nullopt다. 14.3의 IME
+    // 소유자는 다른 원점/배율 공식을 쓰지 않고 이 두 함수를 부른다.
+    std::optional<molga::PixelRectU32> CanvasRectToWindowPixels(
+        const molga::FixedRect& rect) const noexcept;
+    // 캔버스 X 하나 -> **절대** 창 물리 픽셀 X. 연속 값을 한 번 floor하고 int32로 검사한다.
+    // 사각형 기준 오프셋이 아니고 사각형으로 클램프하지도 않는다 — 14.3이 최종 사각형에
+    // 대해 넓은 부호 산술로 clamp(cursorX - rect.x, 0, rect.width)를 한다.
+    std::optional<std::int32_t> CanvasCursorXToWindowPixel(
+        molga::Fixed26_6 logicalX) const noexcept;
 };
 
 // 에디터 Game View 패널(내장 또는 분리 창). 이미지 원점은 창 안 점 좌표이고,
 // 창 점 -> 창 물리 픽셀 배율은 Game View 레이아웃의 framebufferScale 하나다.
 // physicalPixelsPerTexel은 그 레이아웃의 같은 값이다. 입력이 유효하지 않으면 nullopt.
+//
+// sdlWindowBoundsPixels는 이 표면을 그리는 바로 그 네이티브 창(분리 패널이면 분리 창)의
+// {0,0,pixelWidth,pixelHeight}다. 기본값이 없다: Game View 이미지나 패널 클립에서 추론하면
+// 순방향 IME 사각형이 창이 아니라 패널로 잘린다.
 std::optional<UISurfaceCoordinateMapping> MakeEmbeddedSurfaceMapping(
     const molga::OutputPresentationLayout& presentation,
     double imageOriginWindowPointX, double imageOriginWindowPointY,
     double windowPixelsPerPointX, double windowPixelsPerPointY,
-    double physicalPixelsPerTexel, std::uint64_t deviceGeneration) noexcept;
+    double physicalPixelsPerTexel, std::uint64_t deviceGeneration,
+    molga::PixelRectU32 sdlWindowBoundsPixels) noexcept;
 
 // 독립 실행 런타임: 프레임버퍼가 곧 창 물리 픽셀 격자다.
 std::optional<UISurfaceCoordinateMapping> MakeStandaloneSurfaceMapping(
     const molga::OutputPresentationLayout& presentation,
-    std::uint64_t deviceGeneration) noexcept;
+    std::uint64_t deviceGeneration,
+    molga::PixelRectU32 sdlWindowBoundsPixels) noexcept;
 
 // 입력 포커스가 없는 패널의 프레임 입력: 이벤트와 포인터 씨앗과 창 포커스 씨앗을 모두
 // 버린다(포커스 없는 패널의 이벤트는 UI에 닿지 않는다). frameIndex, windowId,
@@ -105,6 +130,10 @@ std::optional<molga::FixedPoint> SmokeClickPointForObject(
 // 호스트 배치 -> 이 표면의 순서 있는 프레임 입력. 씨앗이 없거나 중복이면
 // nullopt + ReferenceInvalid 한 번. frameIndex, logicalViewport, uiTicks는
 // 부르는 쪽이 채운다.
+//
+// Task 13.2: 네이티브 원소 하나가 UI 원소 하나다. 텍스트 페이로드(소유하는 UTF-8, SDL 문자
+// 범위, ingest 도장), 포커스 상실 전환, 키 반복은 값 그대로 복사한다 — 다시 도장 찍거나
+// 현재 소유자를 보지 않는다. 엄격한 시퀀스 검증은 UISystem의 몫이다.
 //
 // 이벤트 점(창 점)에는 창 점 -> 물리 픽셀 배율을 정확히 한 번 곱한다. 씨앗은
 // 호스트가 이미 물리 픽셀로 바꾼 값이므로 곱하지 않는다. 게임패드 이벤트의

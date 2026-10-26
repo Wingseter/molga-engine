@@ -5,9 +5,11 @@
 #include "Platform/SdlTextInputPlatform.h"
 #include "Platform/TextInputArbiter.h"
 #include "Platform/TextInputOwner.h"
+#include "Rendering/OutputPresentationLayout.h"
 #include "Rendering/TextRenderer.h"
 #include "Systems/Input.h"
 #include "Text/TextDiagnostic.h"
+#include "UI/UISurfaceCoordinateMapping.h"
 #include "doctest.h"
 
 #include <SDL3/SDL.h>
@@ -1464,6 +1466,24 @@ TEST_CASE("focus loss attaches the arbiter transition to the same native event")
         REQUIRE(tagged.size() == 1U);
         CHECK(tagged[0].kind == NativeInputEventKind::WindowFocus);
         CHECK_FALSE(tagged[0].active);
+        // UI 운반을 거쳐도 같은 이벤트 자리에 같은 전환 값이 그대로 있다.
+        const auto mapping = molga::ui::MakeStandaloneSurfaceMapping(
+            molga::OutputPresentationLayout::IntegerFit({64, 64}, {64, 64}), 1,
+            {0, 0, 64, 64});
+        REQUIRE(mapping.has_value());
+        molga::text::VectorTextDiagnosticSink mapSink;
+        const auto input =
+            molga::ui::MapNativeInputBatch(batch, window, *mapping, 1.0, 1.0, mapSink);
+        REQUIRE(input.has_value());
+        REQUIRE(input->orderedEvents.size() == batch.events.size());
+        bool mapped = false;
+        for (std::size_t i = 0; i < batch.events.size(); ++i) {
+            CHECK(input->orderedEvents[i].sequence == batch.events[i].sequence);
+            CHECK(input->orderedEvents[i].textInputOwnerTransition ==
+                  batch.events[i].textInputOwnerTransition);
+            if (batch.events[i].sequence == tagged[0].sequence) mapped = true;
+        }
+        CHECK(mapped);
         return tagged[0];
     };
 

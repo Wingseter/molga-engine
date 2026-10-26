@@ -84,6 +84,11 @@ struct UIInputEvent {
     // PointerButton/Key/GamepadButton은 눌림, WindowFocus는 창 활성.
     bool active = false;
     std::optional<UITextInputEventPayload> text;
+    // 네이티브 포커스 상실에 붙은 소유자 전환의 값 복사(13.2). 소유자가 없던 상실도 게시되지
+    // 않은 NoChange로 있다. 14.1이 정확히 이 이벤트 자리에서 적용한다.
+    std::optional<molga::platform::TextInputOwnerTransition> textInputOwnerTransition;
+    // SDL 키 반복. 반복은 포커스 활성화를 만들지 않는다(13.2 D7).
+    bool keyRepeat = false;
 };
 
 // ── Step 4c: 계획의 단계 ────────────────────────────────────────────────────

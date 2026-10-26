@@ -7,6 +7,7 @@
 #include "Rendering/GameOutputRenderer.h"
 #include "Rendering/OutputPresentationLayout.h"
 #include "Core/MolgaTime.h"
+#include "Platform/TextInputArbiter.h"
 #include "Systems/Input.h"
 #include "Text/TextDiagnostic.h"
 #include "UI/UIFixedTickClock.h"
@@ -470,6 +471,10 @@ std::size_t CountDiagnostics(const molga::text::VectorTextDiagnosticSink& sink,
     return count;
 }
 
+// Task 13.2: 매핑 팩토리는 전체 SDL 창 경계를 명시로 받는다. 역방향(포인터) 시험은 이 값을
+// 쓰지 않으므로 넉넉한 창 하나로 둔다. 순방향 시험은 자기 경계를 따로 준다.
+const molga::PixelRectU32 kTestWindowBounds{0, 0, 4096, 4096};
+
 // 기대 raw 점 비교 보조.
 void CheckPoint(const std::optional<FixedPoint>& actual, std::int32_t rawX,
                 std::int32_t rawY) {
@@ -494,7 +499,7 @@ TEST_CASE("UISurfaceCoordinateMapping maps a letterboxed Game View panel to canv
     // 창 안 이미지 원점 (10,20)점 -> (20,30) 창 픽셀. 출력 원점 = 그 + content
     // 원점 x ppt = (100,150). 논리 픽셀 하나 = scale(2) x ppt(1) = 2 창 픽셀.
     const auto mapping = molga::ui::MakeEmbeddedSurfaceMapping(
-        presentation, 10.0, 20.0, 2.0, 1.5, panel.physicalPixelsPerTexel, 7);
+        presentation, 10.0, 20.0, 2.0, 1.5, panel.physicalPixelsPerTexel, 7, kTestWindowBounds);
     REQUIRE(mapping.has_value());
     CHECK(mapping->outputOriginWindowPixelX == doctest::Approx(100.0));
     CHECK(mapping->outputOriginWindowPixelY == doctest::Approx(150.0));
@@ -534,7 +539,7 @@ TEST_CASE("UISurfaceCoordinateMapping maps standalone 1x, 2x and cropped output"
     // 1x: 800x600 창에 320x180. 같은 content (80,120), scale 2.
     const OutputPresentationLayout oneX =
         OutputPresentationLayout::IntegerFit({320, 180}, {800, 600});
-    const auto standalone = molga::ui::MakeStandaloneSurfaceMapping(oneX, 3);
+    const auto standalone = molga::ui::MakeStandaloneSurfaceMapping(oneX, 3, kTestWindowBounds);
     REQUIRE(standalone.has_value());
     CheckPoint(standalone->WindowPixelToCanvas(80.0, 120.0), 0, 0);
     CheckPoint(standalone->WindowPixelToCanvas(400.0, 300.0), 160 * 64, 90 * 64);
@@ -548,7 +553,7 @@ TEST_CASE("UISurfaceCoordinateMapping maps standalone 1x, 2x and cropped output"
     const OutputPresentationLayout twoX =
         OutputPresentationLayout::IntegerFit({320, 180}, {1600, 1200});
     REQUIRE(twoX.scale == 5);
-    const auto retina = molga::ui::MakeStandaloneSurfaceMapping(twoX, 3);
+    const auto retina = molga::ui::MakeStandaloneSurfaceMapping(twoX, 3, kTestWindowBounds);
     REQUIRE(retina.has_value());
     CheckPoint(retina->WindowPixelToCanvas(800.0, 600.0), 160 * 64, 90 * 64);
     CheckPoint(retina->WindowPixelToCanvas(0.0, 150.0), 0, 0);
@@ -560,7 +565,7 @@ TEST_CASE("UISurfaceCoordinateMapping maps standalone 1x, 2x and cropped output"
     REQUIRE(cropped.cropped);
     REQUIRE(cropped.contentRect.x == -1);
     REQUIRE(cropped.contentRect.y == -1);
-    const auto crop = molga::ui::MakeStandaloneSurfaceMapping(cropped, 3);
+    const auto crop = molga::ui::MakeStandaloneSurfaceMapping(cropped, 3, kTestWindowBounds);
     REQUIRE(crop.has_value());
     CheckPoint(crop->WindowPixelToCanvas(0.0, 0.0), 1 * 64, 1 * 64);
     CheckPoint(crop->WindowPixelToCanvas(3.0, 2.0), 4 * 64, 3 * 64);
@@ -570,7 +575,7 @@ TEST_CASE("UISurfaceCoordinateMapping maps standalone 1x, 2x and cropped output"
 
     // 잘린 임베디드: 이미지 원점 (10,20)점, 1x, ppt 1.
     const auto embeddedCrop = molga::ui::MakeEmbeddedSurfaceMapping(
-        cropped, 10.0, 20.0, 1.0, 1.0, 1.0, 3);
+        cropped, 10.0, 20.0, 1.0, 1.0, 1.0, 3, kTestWindowBounds);
     REQUIRE(embeddedCrop.has_value());
     CheckPoint(embeddedCrop->WindowPixelToCanvas(10.0, 20.0), 1 * 64, 1 * 64);
     CHECK_FALSE(embeddedCrop->WindowPixelToCanvas(9.5, 20.0).has_value());
@@ -581,7 +586,7 @@ TEST_CASE("UISurfaceCoordinateMapping maps standalone 1x, 2x and cropped output"
     const OutputPresentationLayout fit =
         OutputPresentationLayout::IntegerFit({320, 180}, {320, 180});
     const auto detached = molga::ui::MakeEmbeddedSurfaceMapping(
-        fit, 0.0, 0.0, 2.0, 2.0, 2.0, 3);
+        fit, 0.0, 0.0, 2.0, 2.0, 2.0, 3, kTestWindowBounds);
     REQUIRE(detached.has_value());
     CHECK(detached->windowPixelsPerOutputPixelX == doctest::Approx(2.0));
     CheckPoint(detached->WindowPixelToCanvas(320.0, 180.0), 160 * 64, 90 * 64);
@@ -590,7 +595,7 @@ TEST_CASE("UISurfaceCoordinateMapping maps standalone 1x, 2x and cropped output"
     // 0이 아닌 원점 (5,7)점 + 2x 밀도: 이미지 원점 = 창 픽셀 (10,14). 논리 (100,50)은
     // 창 픽셀 (10 + 2*100, 14 + 2*50) = (210, 114)이고, 원점 바로 안쪽/바깥을 가른다.
     const auto offset = molga::ui::MakeEmbeddedSurfaceMapping(
-        fit, 5.0, 7.0, 2.0, 2.0, 2.0, 3);
+        fit, 5.0, 7.0, 2.0, 2.0, 2.0, 3, kTestWindowBounds);
     REQUIRE(offset.has_value());
     CheckPoint(offset->WindowPixelToCanvas(10.0, 14.0), 0, 0);
     CheckPoint(offset->WindowPixelToCanvas(210.0, 114.0), 100 * 64, 50 * 64);
@@ -602,16 +607,16 @@ TEST_CASE("UISurfaceCoordinateMapping maps standalone 1x, 2x and cropped output"
 
     // 잘못된 입력은 매핑을 만들지 않는다.
     CHECK_FALSE(molga::ui::MakeEmbeddedSurfaceMapping(
-        OutputPresentationLayout{}, 0.0, 0.0, 1.0, 1.0, 1.0, 3).has_value());
+        OutputPresentationLayout{}, 0.0, 0.0, 1.0, 1.0, 1.0, 3, kTestWindowBounds).has_value());
     CHECK_FALSE(molga::ui::MakeEmbeddedSurfaceMapping(
-        fit, 0.0, 0.0, 0.0, 1.0, 1.0, 3).has_value());
+        fit, 0.0, 0.0, 0.0, 1.0, 1.0, 3, kTestWindowBounds).has_value());
     CHECK_FALSE(molga::ui::MakeEmbeddedSurfaceMapping(
-        fit, 0.0, 0.0, 1.0, 1.0, 0.0, 3).has_value());
+        fit, 0.0, 0.0, 1.0, 1.0, 0.0, 3, kTestWindowBounds).has_value());
     CHECK_FALSE(molga::ui::MakeEmbeddedSurfaceMapping(
-        fit, std::numeric_limits<double>::quiet_NaN(), 0.0, 1.0, 1.0, 1.0, 3)
+        fit, std::numeric_limits<double>::quiet_NaN(), 0.0, 1.0, 1.0, 1.0, 3, kTestWindowBounds)
                     .has_value());
     CHECK_FALSE(molga::ui::MakeStandaloneSurfaceMapping(
-        OutputPresentationLayout{}, 3).has_value());
+        OutputPresentationLayout{}, 3, kTestWindowBounds).has_value());
 }
 
 // Task 12.3 Step 6: 100% Game View에서 스크롤바가 있으면 이미지가 자식 창의 보이는 영역
@@ -622,7 +627,7 @@ TEST_CASE("a clipped Game View panel hides the part under the scrollbar") {
     const OutputPresentationLayout fit =
         OutputPresentationLayout::IntegerFit({320, 180}, {320, 180});
     auto mapping = molga::ui::MakeEmbeddedSurfaceMapping(
-        fit, 10.0, 20.0, 2.0, 2.0, 2.0, 3);
+        fit, 10.0, 20.0, 2.0, 2.0, 2.0, 3, kTestWindowBounds);
     REQUIRE(mapping.has_value());
     CheckPoint(mapping->WindowPixelToCanvas(600.0, 100.0), 290 * 64, 30 * 64);
 
@@ -637,7 +642,7 @@ TEST_CASE("a clipped Game View panel hides the part under the scrollbar") {
     CheckPoint(mapping->WindowPixelToCanvas(20.0, 40.0), 0, 0);
 
     // 이미지보다 큰 클립은 아무것도 넓히지 않는다.
-    auto wide = molga::ui::MakeEmbeddedSurfaceMapping(fit, 10.0, 20.0, 2.0, 2.0, 2.0, 3);
+    auto wide = molga::ui::MakeEmbeddedSurfaceMapping(fit, 10.0, 20.0, 2.0, 2.0, 2.0, 3, kTestWindowBounds);
     REQUIRE(wide.has_value());
     wide->ClipVisibleWindowPixels(-1000.0, -1000.0, 5000.0, 5000.0);
     CHECK_FALSE(wide->WindowPixelToCanvas(19.0, 100.0).has_value());
@@ -645,14 +650,14 @@ TEST_CASE("a clipped Game View panel hides the part under the scrollbar") {
     CHECK(wide->WindowPixelToCanvas(659.0, 399.0).has_value());
 
     // 교집합이 비면 아무 점도 보이지 않는다.
-    auto disjoint = molga::ui::MakeEmbeddedSurfaceMapping(fit, 10.0, 20.0, 2.0, 2.0, 2.0, 3);
+    auto disjoint = molga::ui::MakeEmbeddedSurfaceMapping(fit, 10.0, 20.0, 2.0, 2.0, 2.0, 3, kTestWindowBounds);
     REQUIRE(disjoint.has_value());
     disjoint->ClipVisibleWindowPixels(700.0, 700.0, 800.0, 800.0);
     CHECK_FALSE(disjoint->WindowPixelToCanvas(100.0, 100.0).has_value());
     CHECK_FALSE(disjoint->WindowPixelToCanvas(750.0, 750.0).has_value());
 
     // 비유한 클립은 fail-closed다.
-    auto bad = molga::ui::MakeEmbeddedSurfaceMapping(fit, 10.0, 20.0, 2.0, 2.0, 2.0, 3);
+    auto bad = molga::ui::MakeEmbeddedSurfaceMapping(fit, 10.0, 20.0, 2.0, 2.0, 2.0, 3, kTestWindowBounds);
     REQUIRE(bad.has_value());
     bad->ClipVisibleWindowPixels(0.0, 0.0, std::numeric_limits<double>::infinity(), 300.0);
     CHECK_FALSE(bad->WindowPixelToCanvas(100.0, 100.0).has_value());
@@ -688,8 +693,8 @@ TEST_CASE("the mapping canvas is exactly the UI logical viewport for every scale
         const auto viewport =
             molga::GameOutputRenderer::UiLogicalViewport(c.mode, c.logical, c.target);
         const auto embedded = molga::ui::MakeEmbeddedSurfaceMapping(
-            presentation, 3.0, 4.0, 2.0, 2.0, 1.5, 9);
-        const auto standalone = molga::ui::MakeStandaloneSurfaceMapping(presentation, 9);
+            presentation, 3.0, 4.0, 2.0, 2.0, 1.5, 9, kTestWindowBounds);
+        const auto standalone = molga::ui::MakeStandaloneSurfaceMapping(presentation, 9, kTestWindowBounds);
         REQUIRE(viewport.has_value());
         REQUIRE(embedded.has_value());
         REQUIRE(standalone.has_value());
@@ -714,7 +719,7 @@ TEST_CASE("the batch-start seed and a motion at the same pixel map to the same c
     // 2 창 픽셀.
     const double density = 2.0;
     const auto mapping = molga::ui::MakeEmbeddedSurfaceMapping(
-        presentation, 5.0, 7.0, density, density, 2.0, 3);
+        presentation, 5.0, 7.0, density, density, 2.0, 3, kTestWindowBounds);
     REQUIRE(mapping.has_value());
 
     // 창 점 (55, 82) = 창 물리 픽셀 (110, 164): 정수 픽셀이므로 내림이 값을 바꾸지 않는다.
@@ -921,7 +926,7 @@ TEST_CASE("MapNativeInputBatch preserves order, sequence and signed values") {
 
     const OutputPresentationLayout presentation =
         OutputPresentationLayout::IntegerFit({320, 180}, {800, 600});
-    const auto mapping = molga::ui::MakeStandaloneSurfaceMapping(presentation, 3);
+    const auto mapping = molga::ui::MakeStandaloneSurfaceMapping(presentation, 3, kTestWindowBounds);
     REQUIRE(mapping.has_value());
     constexpr molga::WindowId kSurface = 10;
 
@@ -1062,7 +1067,7 @@ TEST_CASE("MapNativeInputBatch multiplies window points by the pixel density exa
     // 2x 창: 점 (400,300) = 창 픽셀 (800,600) = 논리 (160,90).
     const OutputPresentationLayout twoX =
         OutputPresentationLayout::IntegerFit({320, 180}, {1600, 1200});
-    const auto mapping = molga::ui::MakeStandaloneSurfaceMapping(twoX, 3);
+    const auto mapping = molga::ui::MakeStandaloneSurfaceMapping(twoX, 3, kTestWindowBounds);
     REQUIRE(mapping.has_value());
     NativeInputEvent motion;
     motion.sequence = 5;
@@ -1100,7 +1105,7 @@ TEST_CASE("MapNativeInputBatch reports non-finite values once and keeps the sequ
 
     const OutputPresentationLayout presentation =
         OutputPresentationLayout::IntegerFit({320, 180}, {800, 600});
-    const auto mapping = molga::ui::MakeStandaloneSurfaceMapping(presentation, 3);
+    const auto mapping = molga::ui::MakeStandaloneSurfaceMapping(presentation, 3, kTestWindowBounds);
     REQUIRE(mapping.has_value());
     const float nan = std::numeric_limits<float>::quiet_NaN();
 
@@ -1155,7 +1160,7 @@ TEST_CASE("MapNativeInputBatch rejects an unusable pixel scale once and leaves e
 
     const OutputPresentationLayout presentation =
         OutputPresentationLayout::IntegerFit({320, 180}, {800, 600});
-    const auto mapping = molga::ui::MakeStandaloneSurfaceMapping(presentation, 3);
+    const auto mapping = molga::ui::MakeStandaloneSurfaceMapping(presentation, 3, kTestWindowBounds);
     REQUIRE(mapping.has_value());
 
     NativeInputEvent key;
@@ -1397,4 +1402,407 @@ TEST_CASE("Time records one monotonic elapsed sample per Update") {
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
     Time::Update();
     CHECK(Time::GetElapsedNanoseconds() == 0);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Task 13.2 H6: UI 운반은 텍스트, 소유자 전환, 키 반복을 **그대로** 복사한다. 매퍼는 두 번째
+// 디스패처가 아니다: 다시 도장 찍지도, 현재 소유자를 보지도 않는다.
+// ═══════════════════════════════════════════════════════════════════════════
+namespace {
+
+// 모든 호출이 성공하는 플랫폼. 이 시험은 도장과 전환 **값**만 본다.
+class AcceptingTextInputPlatform final : public molga::platform::ITextInputPlatform {
+public:
+    bool ClearComposition(molga::WindowId, std::string&) override { return true; }
+    bool StopTextInput(molga::WindowId, std::string&) override { return true; }
+    bool StartTextInput(molga::WindowId, std::string&) override { return true; }
+    bool SetTextInputArea(molga::WindowId, molga::PixelRectU32, std::int32_t,
+                          std::string&) override {
+        return true;
+    }
+};
+
+molga::ui::UIRuntimeTargetIdentity MapperTarget(unsigned objectId, std::uint64_t instance) {
+    molga::ui::UIRuntimeTargetIdentity target;
+    target.worldGeneration = 5;
+    target.objectId = objectId;
+    target.componentRuntimeTypeId = 9;
+    target.componentInstanceId = instance;
+    return target;
+}
+
+}  // namespace
+
+TEST_CASE("MapNativeInputBatch copies text, owner transitions and key repeat unchanged") {
+    using molga::platform::NativeInputBatch;
+    using molga::platform::NativeInputEvent;
+    using molga::platform::NativeInputEventKind;
+    using molga::platform::NativeSurfaceBatchStart;
+    using molga::platform::NativeTextEvent;
+    using molga::platform::NativeTextEventKind;
+    using molga::platform::TextInputOwner;
+    using molga::platform::TextInputOwnerAuthority;
+    using molga::platform::TextInputOwnerKind;
+    using molga::platform::TextInputOwnerStamp;
+    using molga::platform::TextInputOwnerTransitionStatus;
+    using molga::ui::UIInputEventKind;
+    constexpr molga::WindowId kSurface = 40;
+
+    AcceptingTextInputPlatform platform;
+    molga::text::VectorTextDiagnosticSink arbiterSink;
+    molga::platform::TextInputArbiter arbiter(platform, arbiterSink);
+    const auto targetA = MapperTarget(1, 2);
+    const auto targetB = MapperTarget(3, 4);
+    const auto owned = arbiter.SetOwner(
+        {kSurface, TextInputOwner{TextInputOwnerKind::RuntimeUITextInput, targetA},
+         TextInputOwnerAuthority::RuntimeGameViewKeyboardFocused});
+    REQUIRE(owned.current.has_value());
+    const TextInputOwnerStamp stampA{TextInputOwnerKind::RuntimeUITextInput, targetA,
+                                     owned.current->generation};
+
+    auto make = [](std::uint64_t sequence, NativeInputEventKind kind) {
+        NativeInputEvent event;
+        event.sequence = sequence;
+        event.windowId = kSurface;
+        event.kind = kind;
+        event.nativeType = 2000 + static_cast<std::uint32_t>(sequence);
+        return event;
+    };
+    auto text = [&](std::uint64_t sequence, NativeTextEventKind kind, const char* utf8,
+                    std::int32_t start, std::int32_t length) {
+        NativeTextEvent value;
+        value.sequence = sequence;
+        value.windowId = kSurface;
+        value.kind = kind;
+        value.utf8 = utf8;
+        value.editingStartUtf8Characters = start;
+        value.editingLengthUtf8Characters = length;
+        return arbiter.StampForCurrentOwner(std::move(value));
+    };
+
+    NativeInputBatch batch;
+    NativeInputEvent repeatDown = make(51, NativeInputEventKind::Key);
+    repeatDown.control = static_cast<std::uint32_t>(Input::KeyCode::Enter);
+    repeatDown.active = true;
+    repeatDown.keyRepeat = true;
+    repeatDown.keyModifiers.shift = true;
+    NativeInputEvent editing = make(52, NativeInputEventKind::TextEditing);
+    editing.text = text(52, NativeTextEventKind::Editing, u8"a한🙂", 1, -1);
+    NativeInputEvent commit = make(53, NativeInputEventKind::TextCommit);
+    commit.text = text(53, NativeTextEventKind::Commit, u8"한", 0, 0);
+    NativeInputEvent lost = make(54, NativeInputEventKind::WindowFocus);
+    lost.textInputOwnerTransition = arbiter.OnWindowFocusLost(kSurface, 54);
+    REQUIRE(lost.textInputOwnerTransition->status == TextInputOwnerTransitionStatus::Applied);
+    // 소유자 없는 상실도 값이 있다: 게시되지 않은 NoChange를 그대로 옮긴다.
+    NativeInputEvent lostAgain = make(55, NativeInputEventKind::WindowFocus);
+    lostAgain.textInputOwnerTransition = arbiter.OnWindowFocusLost(kSurface, 55);
+    REQUIRE(lostAgain.textInputOwnerTransition->status ==
+            TextInputOwnerTransitionStatus::NoChange);
+    REQUIRE_FALSE(lostAgain.textInputOwnerTransition->boundaryPublished);
+    NativeInputEvent other = make(56, NativeInputEventKind::Other);
+    other.windowId = 0;
+    NativeInputEvent up = make(57, NativeInputEventKind::Key);
+    up.control = static_cast<std::uint32_t>(Input::KeyCode::Enter);
+    batch.events = {repeatDown, editing, commit, lost, lostAgain, other, up};
+    NativeSurfaceBatchStart seed;
+    seed.windowId = kSurface;
+    batch.surfaceStarts = {seed};
+
+    // 도장 뒤, 매핑 전에 소유자를 바꾼다. 매퍼가 현재 소유자로 다시 찍으면 B가 보인다.
+    REQUIRE(arbiter
+                .SetOwner({kSurface,
+                           TextInputOwner{TextInputOwnerKind::RuntimeUITextInput, targetB},
+                           TextInputOwnerAuthority::RuntimeGameViewKeyboardFocused})
+                .current.has_value());
+
+    const OutputPresentationLayout presentation =
+        OutputPresentationLayout::IntegerFit({320, 180}, {320, 180});
+    const auto mapping =
+        molga::ui::MakeStandaloneSurfaceMapping(presentation, 3, {0, 0, 320, 180});
+    REQUIRE(mapping.has_value());
+    molga::text::VectorTextDiagnosticSink sink;
+    const auto input =
+        molga::ui::MapNativeInputBatch(batch, kSurface, *mapping, 1.0, 1.0, sink);
+    REQUIRE(input.has_value());
+    CHECK(sink.Diagnostics().empty());
+    const auto& events = input->orderedEvents;
+    REQUIRE(events.size() == batch.events.size());
+    for (std::size_t i = 0; i < events.size(); ++i) {
+        CAPTURE(i);
+        const NativeInputEvent& native = batch.events[i];
+        CHECK(events[i].sequence == native.sequence);
+        CHECK(events[i].kind == static_cast<UIInputEventKind>(native.kind));
+        CHECK(events[i].keyRepeat == native.keyRepeat);
+        CHECK(events[i].textInputOwnerTransition == native.textInputOwnerTransition);
+        CHECK(events[i].text.has_value() == native.text.has_value());
+        if (native.text && events[i].text) {
+            CHECK(events[i].text->utf8 == native.text->utf8);
+            CHECK(events[i].text->editingStartUtf8Characters ==
+                  native.text->editingStartUtf8Characters);
+            CHECK(events[i].text->editingLengthUtf8Characters ==
+                  native.text->editingLengthUtf8Characters);
+            CHECK((events[i].text->ownerAtIngest == native.text->ownerAtIngest));
+            // 매핑 전에 바뀐 소유자(B)가 아니라 ingest 시각의 A다.
+            CHECK((events[i].text->ownerAtIngest == stampA));
+        }
+        if (native.kind != NativeInputEventKind::WindowFocus) {
+            CHECK_FALSE(events[i].textInputOwnerTransition.has_value());
+        }
+    }
+    CHECK(events[0].keyRepeat);
+    CHECK(events[0].keyModifiers.shift);
+    CHECK_FALSE(events[6].keyRepeat);
+    REQUIRE(events[1].text.has_value());
+    CHECK(events[1].text->utf8 == u8"a한🙂");
+    CHECK(events[1].text->editingStartUtf8Characters == 1);
+    CHECK(events[1].text->editingLengthUtf8Characters == -1);
+    REQUIRE(events[3].textInputOwnerTransition.has_value());
+    CHECK(events[3].textInputOwnerTransition->retired == owned.current);
+    CHECK(events[3].textInputOwnerTransition->cancelEngineComposition);
+    REQUIRE(events[4].textInputOwnerTransition.has_value());
+    CHECK(events[4].textInputOwnerTransition->status == TextInputOwnerTransitionStatus::NoChange);
+    CHECK_FALSE(events[4].textInputOwnerTransition->boundaryPublished);
+    CHECK_FALSE(events[4].textInputOwnerTransition->retired.has_value());
+    CHECK_FALSE(events[4].textInputOwnerTransition->current.has_value());
+    CHECK_FALSE(events[4].textInputOwnerTransition->cancelEngineComposition);
+    CHECK(events[5].windowId == 0);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Task 13.2 H8 (D9=A): 순방향(캔버스 -> 창 물리 픽셀) 매핑. 같은 원점/배율을 쓰고, 연속
+// 변환 뒤 최종 창 픽셀 공간에서 **한 번만** 바깥쪽으로 반올림하며, 전체 SDL 창 경계로만
+// 자른다(보이는 패널 클립과 다른 값이다).
+// ═══════════════════════════════════════════════════════════════════════════
+namespace {
+
+FixedRect CanvasRect(double x, double y, double width, double height) {
+    return FixedRect{Fixed26_6::FromRaw(static_cast<std::int32_t>(x * 64.0)),
+                     Fixed26_6::FromRaw(static_cast<std::int32_t>(y * 64.0)),
+                     Fixed26_6::FromRaw(static_cast<std::int32_t>(width * 64.0)),
+                     Fixed26_6::FromRaw(static_cast<std::int32_t>(height * 64.0))};
+}
+
+Fixed26_6 CanvasX(double x) { return Fixed26_6::FromRaw(static_cast<std::int32_t>(x * 64.0)); }
+
+void CheckWindowRect(const std::optional<PixelRectU32>& actual, std::uint32_t x,
+                     std::uint32_t y, std::uint32_t width, std::uint32_t height) {
+    REQUIRE(actual.has_value());
+    CHECK(actual->x == x);
+    CHECK(actual->y == y);
+    CHECK(actual->width == width);
+    CHECK(actual->height == height);
+}
+
+// 100x100 항등 캔버스/출력, 원점 (10,20), 배율 (2,3), 경계 (0,0,300,400).
+molga::ui::UISurfaceCoordinateMapping AnchorMapping() {
+    molga::ui::UISurfaceCoordinateMapping mapping;
+    mapping.canvasToOutput.logicalViewport = CanvasRect(0.0, 0.0, 100.0, 100.0);
+    mapping.canvasToOutput.physicalViewport = PixelRectU32{0, 0, 100, 100};
+    mapping.canvasToOutput.deviceGeneration = 1;
+    mapping.outputOriginWindowPixelX = 10.0;
+    mapping.outputOriginWindowPixelY = 20.0;
+    mapping.windowPixelsPerOutputPixelX = 2.0;
+    mapping.windowPixelsPerOutputPixelY = 3.0;
+    mapping.sdlWindowBoundsPixels = PixelRectU32{0, 0, 300, 400};
+    return mapping;
+}
+
+// 순방향 사각형의 중심을 역방향으로 되돌리면 원래 캔버스 사각형 안이어야 한다. 두 방향이
+// 다른 원점이나 배율을 쓰면 여기서 갈라진다.
+void CheckRoundTrip(const molga::ui::UISurfaceCoordinateMapping& mapping, const FixedRect& rect) {
+    const auto window = mapping.CanvasRectToWindowPixels(rect);
+    REQUIRE(window.has_value());
+    const double centerX = window->x + window->width / 2.0;
+    const double centerY = window->y + window->height / 2.0;
+    const auto back = mapping.WindowPixelToCanvas(centerX, centerY);
+    REQUIRE(back.has_value());
+    CHECK(back->x.Raw() >= rect.x.Raw());
+    CHECK(back->x.Raw() < rect.x.Raw() + rect.width.Raw());
+    CHECK(back->y.Raw() >= rect.y.Raw());
+    CHECK(back->y.Raw() < rect.y.Raw() + rect.height.Raw());
+}
+
+}  // namespace
+
+TEST_CASE("forward mapping rounds once in final window pixels for the numeric anchor") {
+    auto mapping = AnchorMapping();
+    // x: 10 + 1.25*2 = 12.5 -> 12, 10 + 5.75*2 = 21.5 -> 22. y: 20 + 2.5*3 = 27.5 -> 27,
+    // 20 + 7.75*3 = 43.25 -> 44.
+    CheckWindowRect(mapping.CanvasRectToWindowPixels(CanvasRect(1.25, 2.5, 4.5, 5.25)), 12, 27,
+                    10, 17);
+    const auto cursor = mapping.CanvasCursorXToWindowPixel(CanvasX(3.75));
+    REQUIRE(cursor.has_value());
+    CHECK(*cursor == 17);
+    // 14.3이 할 상대 오프셋: clamp(17 - 12, 0, 10) = 5.
+    CHECK(*cursor - 12 == 5);
+
+    // 보이는 패널 클립은 포인터용이다. 전체 창 경계와 순방향 결과를 바꾸지 않는다.
+    mapping.ClipVisibleWindowPixels(0.0, 0.0, 15.0, 15.0);
+    CHECK((mapping.sdlWindowBoundsPixels == PixelRectU32{0, 0, 300, 400}));
+    CheckWindowRect(mapping.CanvasRectToWindowPixels(CanvasRect(1.25, 2.5, 4.5, 5.25)), 12, 27,
+                    10, 17);
+    // 역방향의 먼 가장자리는 여전히 밖이다(반열린).
+    auto open = AnchorMapping();
+    CHECK_FALSE(open.WindowPixelToCanvas(210.0, 100.0).has_value());
+    CHECK(open.WindowPixelToCanvas(209.0, 100.0).has_value());
+}
+
+TEST_CASE("forward mapping follows standalone, letterboxed, cropped and detached surfaces") {
+    SUBCASE("standalone 1x letterbox") {
+        // 800x600 창에 320x180, scale 2, content (80,120).
+        const auto oneX = molga::ui::MakeStandaloneSurfaceMapping(
+            OutputPresentationLayout::IntegerFit({320, 180}, {800, 600}), 3, {0, 0, 800, 600});
+        REQUIRE(oneX.has_value());
+        CheckWindowRect(oneX->CanvasRectToWindowPixels(CanvasRect(10, 10, 20, 5)), 100, 140, 40,
+                        10);
+        CheckWindowRect(oneX->CanvasRectToWindowPixels(CanvasRect(0, 0, 320, 180)), 80, 120,
+                        640, 360);
+        CheckRoundTrip(*oneX, CanvasRect(100, 50, 4, 3));
+    }
+    SUBCASE("standalone 2x") {
+        // 1600x1200, scale 5, content (0,150).
+        const auto twoX = molga::ui::MakeStandaloneSurfaceMapping(
+            OutputPresentationLayout::IntegerFit({320, 180}, {1600, 1200}), 3,
+            {0, 0, 1600, 1200});
+        REQUIRE(twoX.has_value());
+        CheckWindowRect(twoX->CanvasRectToWindowPixels(CanvasRect(10, 10, 20, 5)), 50, 200, 100,
+                        25);
+        CheckRoundTrip(*twoX, CanvasRect(100, 50, 4, 3));
+    }
+    SUBCASE("fit letterbox with bars") {
+        // 1000x700, scale 3, content (20,80,960,540).
+        const auto fit = molga::ui::MakeStandaloneSurfaceMapping(
+            OutputPresentationLayout::IntegerFit({320, 180}, {1000, 700}), 3,
+            {0, 0, 1000, 700});
+        REQUIRE(fit.has_value());
+        CheckWindowRect(fit->CanvasRectToWindowPixels(CanvasRect(0, 0, 320, 180)), 20, 80, 960,
+                        540);
+        CheckRoundTrip(*fit, CanvasRect(7, 9, 3, 2));
+    }
+    SUBCASE("fractional origin and scales round once") {
+        // 이미지 원점 (10.25, 20.5)점 x 1.5 = (15.375, 30.75), 텍셀 하나 = 1.25 창 픽셀.
+        // x0 = 15.375 + 2.5*1.25 = 18.5 -> 18, x1 = 15.375 + 9.75*1.25 = 27.5625 -> 28.
+        // y0 = 30.75 + 3*1.25 = 34.5 -> 34, y1 = 30.75 + 4.5*1.25 = 36.375 -> 37.
+        // 출력 픽셀에서 먼저 반올림하면 x0 = 15.375 + 2*1.25 = 17.875 -> 17이 된다.
+        const auto fractional = molga::ui::MakeEmbeddedSurfaceMapping(
+            OutputPresentationLayout::IntegerFit({320, 180}, {320, 180}), 10.25, 20.5, 1.5, 1.5,
+            1.25, 3, {0, 0, 1000, 1000});
+        REQUIRE(fractional.has_value());
+        CheckWindowRect(fractional->CanvasRectToWindowPixels(CanvasRect(2.5, 3.0, 7.25, 1.5)),
+                        18, 34, 10, 3);
+        // 커서 5.0 -> 15.375 + 6.25 = 21.625 -> 21. 사각형으로 클램프하지 않는 절대 X다.
+        CHECK(fractional->CanvasCursorXToWindowPixel(CanvasX(5.0)) == 21);
+        CHECK(fractional->CanvasCursorXToWindowPixel(CanvasX(100.0)) == 140);
+    }
+    SUBCASE("negative crop origin clamps to the window but not the cursor") {
+        // 5x4 논리를 4x3에: content (-1,-1,5,4), scale 1.
+        const auto crop = molga::ui::MakeStandaloneSurfaceMapping(
+            OutputPresentationLayout::IntegerFit({5, 4}, {4, 3}), 3, {0, 0, 4, 3});
+        REQUIRE(crop.has_value());
+        CheckWindowRect(crop->CanvasRectToWindowPixels(CanvasRect(0, 0, 2, 2)), 0, 0, 1, 1);
+        CHECK(crop->CanvasCursorXToWindowPixel(CanvasX(0.0)) == -1);
+        // 창 밖으로 완전히 나간 사각형은 빈 교집합이다.
+        CHECK_FALSE(crop->CanvasRectToWindowPixels(CanvasRect(0, 0, 1, 1)).has_value());
+    }
+    SUBCASE("detached window at 2x") {
+        // 원점 (0,0), 2x 밀도, 텍셀 하나 = 2 창 픽셀, scale 1.
+        const auto detached = molga::ui::MakeEmbeddedSurfaceMapping(
+            OutputPresentationLayout::IntegerFit({320, 180}, {320, 180}), 0.0, 0.0, 2.0, 2.0,
+            2.0, 3, {0, 0, 640, 360});
+        REQUIRE(detached.has_value());
+        CheckWindowRect(detached->CanvasRectToWindowPixels(CanvasRect(100, 50, 10, 10)), 200,
+                        100, 20, 20);
+        CheckRoundTrip(*detached, CanvasRect(100, 50, 4, 3));
+        // 보이는 패널 클립은 순방향 결과를 자르지 않는다. 전체 창 경계만 자른다.
+        auto clipped = *detached;
+        clipped.ClipVisibleWindowPixels(0.0, 0.0, 100.0, 100.0);
+        CheckWindowRect(clipped.CanvasRectToWindowPixels(CanvasRect(100, 50, 10, 10)), 200, 100,
+                        20, 20);
+        CheckWindowRect(detached->CanvasRectToWindowPixels(CanvasRect(310, 170, 20, 20)), 620,
+                        340, 20, 20);
+    }
+    SUBCASE("embedded panel with a child clip and a window larger than the image") {
+        const auto embedded = molga::ui::MakeEmbeddedSurfaceMapping(
+            OutputPresentationLayout::IntegerFit({320, 180}, {320, 180}), 10.0, 20.0, 2.0, 2.0,
+            2.0, 3, {0, 0, 2000, 1500});
+        REQUIRE(embedded.has_value());
+        auto clipped = *embedded;
+        clipped.ClipVisibleWindowPixels(0.0, 0.0, 500.0, 300.0);
+        // 이미지 원점 창 픽셀 (20,40). (300,170) 논리 -> (620,380): 클립 밖이지만 창 안이다.
+        CheckWindowRect(clipped.CanvasRectToWindowPixels(CanvasRect(300, 170, 5, 5)), 620, 380,
+                        10, 10);
+        CheckRoundTrip(*embedded, CanvasRect(40, 30, 4, 3));
+    }
+}
+
+TEST_CASE("forward mapping rejects invalid input and unrepresentable results") {
+    const auto base = AnchorMapping();
+    // 0이나 음수 크기의 사각형.
+    CHECK_FALSE(base.CanvasRectToWindowPixels(CanvasRect(1, 1, 0, 5)).has_value());
+    CHECK_FALSE(base.CanvasRectToWindowPixels(CanvasRect(1, 1, 5, 0)).has_value());
+    CHECK_FALSE(base.CanvasRectToWindowPixels(CanvasRect(1, 1, -2, 5)).has_value());
+    // 창 경계 밖(교집합이 빔).
+    CHECK_FALSE(base.CanvasRectToWindowPixels(CanvasRect(-50, 1, 10, 5)).has_value());
+    CHECK_FALSE(base.CanvasRectToWindowPixels(CanvasRect(1, 200, 10, 5)).has_value());
+    {
+        auto empty = base;
+        empty.sdlWindowBoundsPixels = PixelRectU32{};
+        CHECK_FALSE(empty.CanvasRectToWindowPixels(CanvasRect(1, 1, 4, 4)).has_value());
+    }
+    // 비유한 원점과 양수가 아닌 배율.
+    for (const double bad : {std::numeric_limits<double>::quiet_NaN(),
+                             std::numeric_limits<double>::infinity()}) {
+        auto origin = base;
+        origin.outputOriginWindowPixelX = bad;
+        CHECK_FALSE(origin.CanvasRectToWindowPixels(CanvasRect(1, 1, 4, 4)).has_value());
+        CHECK_FALSE(origin.CanvasCursorXToWindowPixel(CanvasX(1)).has_value());
+    }
+    for (const double bad : {0.0, -2.0, std::numeric_limits<double>::quiet_NaN()}) {
+        auto scale = base;
+        scale.windowPixelsPerOutputPixelY = bad;
+        CHECK_FALSE(scale.CanvasRectToWindowPixels(CanvasRect(1, 1, 4, 4)).has_value());
+        auto scaleX = base;
+        scaleX.windowPixelsPerOutputPixelX = bad;
+        CHECK_FALSE(scaleX.CanvasCursorXToWindowPixel(CanvasX(1)).has_value());
+    }
+    // 비어 있는 뷰포트.
+    {
+        auto logical = base;
+        logical.canvasToOutput.logicalViewport.width = Fixed26_6::FromRaw(0);
+        CHECK_FALSE(logical.CanvasRectToWindowPixels(CanvasRect(1, 1, 4, 4)).has_value());
+        CHECK_FALSE(logical.CanvasCursorXToWindowPixel(CanvasX(1)).has_value());
+        auto physical = base;
+        physical.canvasToOutput.physicalViewport.height = 0;
+        CHECK_FALSE(physical.CanvasRectToWindowPixels(CanvasRect(1, 1, 4, 4)).has_value());
+    }
+    // int32 raw 끝점을 더해도 넘치지 않는다(넓은 산술). 결과는 창 경계로 잘린다.
+    {
+        auto wide = base;
+        wide.sdlWindowBoundsPixels = PixelRectU32{0, 0, 4000000000U, 4000000000U};
+        wide.windowPixelsPerOutputPixelX = 1.0 / 64.0;
+        wide.windowPixelsPerOutputPixelY = 1.0 / 64.0;
+        const FixedRect huge{Fixed26_6::FromRaw(std::numeric_limits<std::int32_t>::max() - 64),
+                             Fixed26_6::FromRaw(0), Fixed26_6::FromRaw(6400),
+                             Fixed26_6::FromRaw(64)};
+        const auto mapped = wide.CanvasRectToWindowPixels(huge);
+        REQUIRE(mapped.has_value());
+        CHECK(mapped->x == 524297U);
+    }
+    // 먼 가장자리가 uint32로 표현되지 않으면 좁히지 않는다.
+    {
+        auto overflow = base;
+        overflow.sdlWindowBoundsPixels =
+            PixelRectU32{std::numeric_limits<std::uint32_t>::max() - 4, 0,
+                         std::numeric_limits<std::uint32_t>::max(), 400};
+        overflow.outputOriginWindowPixelX = 4294967290.0;
+        CHECK_FALSE(overflow.CanvasRectToWindowPixels(CanvasRect(1, 1, 50, 4)).has_value());
+    }
+    // 커서가 int32를 넘으면 nullopt다.
+    {
+        auto far = base;
+        far.outputOriginWindowPixelX = 3.0e9;
+        CHECK_FALSE(far.CanvasCursorXToWindowPixel(CanvasX(1)).has_value());
+        far.outputOriginWindowPixelX = -3.0e9;
+        CHECK_FALSE(far.CanvasCursorXToWindowPixel(CanvasX(1)).has_value());
+    }
 }

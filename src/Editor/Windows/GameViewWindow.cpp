@@ -411,10 +411,20 @@ void GameViewWindow::ProcessPlayInput() {
     const double pixelsPerPointX = layout_.framebufferScale.x;
     const double pixelsPerPointY = layout_.framebufferScale.y;
     const molga::GraphicsDevice* device = molga::GraphicsDevice::Current();
+    // Task 13.2 D9: 이 패널이 지금 그려지는 바로 그 네이티브 창(내장이면 메인, 분리면 분리
+    // 창)의 전체 물리 픽셀 경계다. 아래 자식 클립과 다른 값이다. 크기가 양수가 아니면 빈
+    // 경계로 두어 순방향(IME) 매핑만 실패하게 한다 — 포인터 매핑은 이 값을 쓰지 않는다.
+    const molga::PixelRectU32 nativeWindowBounds =
+        nativeMetrics.pixelWidth > 0 && nativeMetrics.pixelHeight > 0
+            ? molga::PixelRectU32{0, 0,
+                                  static_cast<std::uint32_t>(nativeMetrics.pixelWidth),
+                                  static_cast<std::uint32_t>(nativeMetrics.pixelHeight)}
+            : molga::PixelRectU32{};
     auto mapping = molga::ui::MakeEmbeddedSurfaceMapping(
         inputPresentation, imageScreenOrigin_.x - viewport->Pos.x,
         imageScreenOrigin_.y - viewport->Pos.y, pixelsPerPointX, pixelsPerPointY,
-        layout_.physicalPixelsPerTexel, device ? device->Generation() : 0);
+        layout_.physicalPixelsPerTexel, device ? device->Generation() : 0,
+        nativeWindowBounds);
     if (mapping && childClipValid_) {
         mapping->ClipVisibleWindowPixels(
             (childClipMin_.x - viewport->Pos.x) * pixelsPerPointX,

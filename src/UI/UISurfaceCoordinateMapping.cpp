@@ -55,7 +55,96 @@ std::optional<UIPhysicalTransform> MakeCanvasToOutput(
     return transform;
 }
 
+// 순방향 변환이 쓸 수 있는 매핑인가. 역방향과 같은 값들이 같은 조건으로 유효해야 한다.
+bool ForwardUsable(const UISurfaceCoordinateMapping& mapping) noexcept {
+    const UIPhysicalTransform& transform = mapping.canvasToOutput;
+    return transform.logicalViewport.width.Raw() > 0 &&
+           transform.logicalViewport.height.Raw() > 0 &&
+           transform.physicalViewport.width > 0 && transform.physicalViewport.height > 0 &&
+           std::isfinite(mapping.outputOriginWindowPixelX) &&
+           std::isfinite(mapping.outputOriginWindowPixelY) &&
+           PositiveFinite(mapping.windowPixelsPerOutputPixelX) &&
+           PositiveFinite(mapping.windowPixelsPerOutputPixelY);
+}
+
+// 캔버스 raw 좌표 하나 -> 연속 창 물리 픽셀. raw 끝점은 부르는 쪽이 int64로 더해 온다 —
+// int32에서 먼저 더하면 넘친다. 출력 픽셀에서 반올림하지 않는다.
+double ForwardAxis(std::int64_t raw, std::int32_t logicalMinRaw, std::int32_t logicalExtentRaw,
+                   std::uint32_t physicalMin, std::uint32_t physicalExtent, double origin,
+                   double scale) noexcept {
+    const double output =
+        static_cast<double>(physicalMin) +
+        (static_cast<double>(raw) - static_cast<double>(logicalMinRaw)) *
+            static_cast<double>(physicalExtent) / static_cast<double>(logicalExtentRaw);
+    return origin + output * scale;
+}
+
+double ForwardX(const UISurfaceCoordinateMapping& mapping, std::int64_t raw) noexcept {
+    const UIPhysicalTransform& transform = mapping.canvasToOutput;
+    return ForwardAxis(raw, transform.logicalViewport.x.Raw(),
+                       transform.logicalViewport.width.Raw(), transform.physicalViewport.x,
+                       transform.physicalViewport.width, mapping.outputOriginWindowPixelX,
+                       mapping.windowPixelsPerOutputPixelX);
+}
+
+double ForwardY(const UISurfaceCoordinateMapping& mapping, std::int64_t raw) noexcept {
+    const UIPhysicalTransform& transform = mapping.canvasToOutput;
+    return ForwardAxis(raw, transform.logicalViewport.y.Raw(),
+                       transform.logicalViewport.height.Raw(), transform.physicalViewport.y,
+                       transform.physicalViewport.height, mapping.outputOriginWindowPixelY,
+                       mapping.windowPixelsPerOutputPixelY);
+}
+
 }  // namespace
+
+std::optional<molga::PixelRectU32> UISurfaceCoordinateMapping::CanvasRectToWindowPixels(
+    const molga::FixedRect& rect) const noexcept {
+    if (!ForwardUsable(*this)) return std::nullopt;
+    if (rect.width.Raw() <= 0 || rect.height.Raw() <= 0) return std::nullopt;
+    const std::int64_t minRawX = rect.x.Raw();
+    const std::int64_t minRawY = rect.y.Raw();
+    const std::int64_t maxRawX = minRawX + rect.width.Raw();
+    const std::int64_t maxRawY = minRawY + rect.height.Raw();
+    // 연속 가장자리를 먼저 다 옮기고, 최종 창 픽셀에서 한 번만 바깥쪽으로 반올림한다.
+    double minX = std::floor(ForwardX(*this, minRawX));
+    double minY = std::floor(ForwardY(*this, minRawY));
+    double maxX = std::ceil(ForwardX(*this, maxRawX));
+    double maxY = std::ceil(ForwardY(*this, maxRawY));
+    if (!std::isfinite(minX) || !std::isfinite(minY) || !std::isfinite(maxX) ||
+        !std::isfinite(maxY)) {
+        return std::nullopt;
+    }
+    // 전체 SDL 창 경계로만 자른다. 넓은 끝점이라 uint32 덧셈이 감기지 않는다.
+    const double boundsMinX = static_cast<double>(sdlWindowBoundsPixels.x);
+    const double boundsMinY = static_cast<double>(sdlWindowBoundsPixels.y);
+    const double boundsMaxX = static_cast<double>(
+        static_cast<std::uint64_t>(sdlWindowBoundsPixels.x) + sdlWindowBoundsPixels.width);
+    const double boundsMaxY = static_cast<double>(
+        static_cast<std::uint64_t>(sdlWindowBoundsPixels.y) + sdlWindowBoundsPixels.height);
+    minX = std::max(minX, boundsMinX);
+    minY = std::max(minY, boundsMinY);
+    maxX = std::min(maxX, boundsMaxX);
+    maxY = std::min(maxY, boundsMaxY);
+    if (maxX <= minX || maxY <= minY) return std::nullopt;
+    // 원점, 크기, 먼 가장자리가 모두 uint32여야 좁힐 수 있다.
+    constexpr double kU32Max =
+        static_cast<double>(std::numeric_limits<std::uint32_t>::max());
+    if (minX < 0.0 || minY < 0.0 || maxX > kU32Max || maxY > kU32Max) return std::nullopt;
+    return molga::PixelRectU32{static_cast<std::uint32_t>(minX),
+                               static_cast<std::uint32_t>(minY),
+                               static_cast<std::uint32_t>(maxX - minX),
+                               static_cast<std::uint32_t>(maxY - minY)};
+}
+
+std::optional<std::int32_t> UISurfaceCoordinateMapping::CanvasCursorXToWindowPixel(
+    molga::Fixed26_6 logicalX) const noexcept {
+    if (!ForwardUsable(*this)) return std::nullopt;
+    const double windowX = std::floor(ForwardX(*this, logicalX.Raw()));
+    constexpr double kMin = static_cast<double>(std::numeric_limits<std::int32_t>::min());
+    constexpr double kMax = static_cast<double>(std::numeric_limits<std::int32_t>::max());
+    if (!std::isfinite(windowX) || windowX < kMin || windowX > kMax) return std::nullopt;
+    return static_cast<std::int32_t>(windowX);
+}
 
 std::optional<molga::FixedPoint> UISurfaceCoordinateMapping::WindowPixelToCanvas(
     double windowPixelX, double windowPixelY) const noexcept {
@@ -110,7 +199,8 @@ std::optional<UISurfaceCoordinateMapping> MakeEmbeddedSurfaceMapping(
     const molga::OutputPresentationLayout& presentation,
     double imageOriginWindowPointX, double imageOriginWindowPointY,
     double windowPixelsPerPointX, double windowPixelsPerPointY,
-    double physicalPixelsPerTexel, std::uint64_t deviceGeneration) noexcept {
+    double physicalPixelsPerTexel, std::uint64_t deviceGeneration,
+    molga::PixelRectU32 sdlWindowBoundsPixels) noexcept {
     if (!std::isfinite(imageOriginWindowPointX) ||
         !std::isfinite(imageOriginWindowPointY) ||
         !PositiveFinite(windowPixelsPerPointX) ||
@@ -141,6 +231,7 @@ std::optional<UISurfaceCoordinateMapping> MakeEmbeddedSurfaceMapping(
         imageOriginX + presentation.framebufferSize.width * physicalPixelsPerTexel;
     mapping.visibleWindowPixelMaxY =
         imageOriginY + presentation.framebufferSize.height * physicalPixelsPerTexel;
+    mapping.sdlWindowBoundsPixels = sdlWindowBoundsPixels;
     if (!std::isfinite(mapping.outputOriginWindowPixelX) ||
         !std::isfinite(mapping.outputOriginWindowPixelY) ||
         !std::isfinite(mapping.visibleWindowPixelMaxX) ||
@@ -152,9 +243,10 @@ std::optional<UISurfaceCoordinateMapping> MakeEmbeddedSurfaceMapping(
 
 std::optional<UISurfaceCoordinateMapping> MakeStandaloneSurfaceMapping(
     const molga::OutputPresentationLayout& presentation,
-    std::uint64_t deviceGeneration) noexcept {
+    std::uint64_t deviceGeneration,
+    molga::PixelRectU32 sdlWindowBoundsPixels) noexcept {
     return MakeEmbeddedSurfaceMapping(presentation, 0.0, 0.0, 1.0, 1.0, 1.0,
-                                      deviceGeneration);
+                                      deviceGeneration, sdlWindowBoundsPixels);
 }
 
 void DropUnfocusedPanelInput(UIFrameInput& input) noexcept {
@@ -325,6 +417,17 @@ std::optional<UIFrameInput> MapNativeInputBatch(
         event.control = native.control;
         event.keyModifiers = native.keyModifiers;
         event.active = native.active;
+        // 값 그대로 복사한다. 매핑 시각의 소유자로 다시 찍으면 옛 소유자의 편집이 새
+        // 소유자에게 흘러든다.
+        if (native.text) {
+            event.text = UITextInputEventPayload{
+                native.text->utf8,
+                native.text->editingStartUtf8Characters,
+                native.text->editingLengthUtf8Characters,
+                native.text->ownerAtIngest};
+        }
+        event.textInputOwnerTransition = native.textInputOwnerTransition;
+        event.keyRepeat = native.keyRepeat;
 
         const bool pointerKind = native.kind == Kind::PointerMotion ||
                                  native.kind == Kind::PointerButton ||
