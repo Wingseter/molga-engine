@@ -208,6 +208,104 @@ TEST_CASE("logger sink forgets every remembered key after ResetRateLimit") {
     CHECK(log.Messages().size() == 2);
 }
 
+// Task 13.2 (D6=B): 같은 기본 key라도 더 높은 심각도는 억제되지 않는다. key는 심각도를
+// 보지 않으므로(위의 key 안정성 케이스), 기억은 key별 최고 심각도를 함께 든다.
+TEST_CASE("logger sink lets a strictly higher severity through the same key") {
+    using namespace molga::text;
+    ScopedRingLogSink log;
+    LoggerTextDiagnosticSink logger(/*maxRememberedKeys=*/2);
+    TextDiagnostic d;
+    d.code = TextDiagnosticCode::TextInputUnavailable;
+    d.severity = TextSeverity::Error;
+    d.subsystem = "platform.text";
+    d.message = "start failed";
+    const std::string baseKey = TextDiagnosticRateLimitKey(d);
+    logger.Report(d);
+    d.severity = TextSeverity::Blocker;
+    d.message = "generation exhausted";
+    CHECK(TextDiagnosticRateLimitKey(d) == baseKey);
+    logger.Report(d);
+    logger.Report(d);
+    d.severity = TextSeverity::Error;
+    d.message = "start failed again";
+    logger.Report(d);
+    const auto messages = log.Messages();
+    REQUIRE(messages.size() == 2);
+    CHECK(messages[0].severity == Log::Severity::Error);
+    CHECK(messages[1].severity == Log::Severity::Fatal);
+    CHECK(Contains(messages[1].message, "generation exhausted"));
+}
+
+TEST_CASE("logger sink suppresses a same-severity message change") {
+    using namespace molga::text;
+    ScopedRingLogSink log;
+    LoggerTextDiagnosticSink logger(/*maxRememberedKeys=*/256);
+    auto d = DiagnosticAtRange({1, 2});
+    d.severity = TextSeverity::Warning;
+    logger.Report(d);
+    d.message = "a different message";
+    logger.Report(d);
+    CHECK(log.Messages().size() == 1);
+    d.severity = TextSeverity::Error;
+    logger.Report(d);
+    CHECK(log.Messages().size() == 2);
+}
+
+TEST_CASE("an escalation does not add a FIFO entry") {
+    using namespace molga::text;
+    // 용량 2: a를 Warning으로 기억하고 Error로 올린 뒤 b를 넣는다. 올림이 FIFO 항목을
+    // 하나 더 넣었다면 b가 들어올 때 a가 밀려나 a(Error)가 다시 발행된다.
+    auto a = DiagnosticAtRange({1, 2});
+    const auto b = DiagnosticAtRange({2, 3});
+    ScopedRingLogSink log;
+    LoggerTextDiagnosticSink two(/*maxRememberedKeys=*/2);
+    a.severity = TextSeverity::Warning;
+    two.Report(a);
+    a.severity = TextSeverity::Error;
+    two.Report(a);
+    two.Report(b);
+    CHECK(log.Messages().size() == 3);
+    two.Report(a);  // 아직 Error로 기억 중이다.
+    CHECK(log.Messages().size() == 3);
+    two.Report(b);
+    CHECK(log.Messages().size() == 3);
+}
+
+TEST_CASE("eviction, reset and zero capacity forget the remembered severity") {
+    using namespace molga::text;
+    auto a = DiagnosticAtRange({1, 2});
+    const auto b = DiagnosticAtRange({2, 3});
+    a.severity = TextSeverity::Blocker;
+    {
+        // 밀려난 key는 심각도까지 잊는다: 더 낮은 심각도도 다시 발행된다.
+        ScopedRingLogSink log;
+        LoggerTextDiagnosticSink one(/*maxRememberedKeys=*/1);
+        one.Report(a);
+        one.Report(b);
+        auto lower = a;
+        lower.severity = TextSeverity::Warning;
+        one.Report(lower);
+        CHECK(log.Messages().size() == 3);
+    }
+    {
+        ScopedRingLogSink log;
+        LoggerTextDiagnosticSink logger(/*maxRememberedKeys=*/256);
+        logger.Report(a);
+        logger.ResetRateLimit();
+        auto lower = a;
+        lower.severity = TextSeverity::Info;
+        logger.Report(lower);
+        CHECK(log.Messages().size() == 2);
+    }
+    {
+        ScopedRingLogSink log;
+        LoggerTextDiagnosticSink zero(/*maxRememberedKeys=*/0);
+        zero.Report(a);
+        zero.Report(a);
+        CHECK(log.Messages().size() == 2);
+    }
+}
+
 TEST_CASE("scoped ring log sink leaves the global sink list unchanged") {
     // ScopedRingLogSink는 Log::SnapshotSinks/RestoreSinks 위에서 동작한다. 두 API가
     // 실제로 이전 목록을(순서까지) 되돌리는지 여기서만 검증한다.

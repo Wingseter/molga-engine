@@ -584,6 +584,9 @@ set_tests_properties(test_platform_sdl PROPERTIES
 # Task 13.1: the platform-independent text-input arbiter against a recording mock
 # platform. No SDL, no display, no ICU session — a plain doctest executable.
 molga_add_test(test_text_input_arbiter test_text_input_arbiter.cpp)
+# Task 13.2: the SDL text-input adapter's pure physical-pixel -> window-coordinate
+# conversion. Headless: no video or device initialization; real SDL calls are I7.
+molga_add_test(test_sdl_text_input_platform test_sdl_text_input_platform.cpp)
 molga_add_test(test_gpu_sdl           test_gpu_sdl.cpp)
 set_tests_properties(test_gpu_sdl PROPERTIES
     LABELS "platform;gpu;sdlgpu")

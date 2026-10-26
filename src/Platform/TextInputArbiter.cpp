@@ -317,6 +317,11 @@ TextInputOwnerTransition TextInputArbiter::RetireWithBoundary(molga::WindowId wi
                           true, IsRuntime(retired));
 }
 
+void TextInputArbiter::OnWindowDestroyed(molga::WindowId windowId) noexcept {
+    // SDL 창 id는 프로세스 안에서 재사용되지 않아 경계도 함께 버릴 수 있다.
+    windows_.erase(windowId);
+}
+
 NativeTextEvent TextInputArbiter::StampForCurrentOwner(NativeTextEvent event) {
     event.ownerAtIngest = TextInputOwnerStamp{};
     if (event.windowId == 0) return event;

@@ -71,6 +71,10 @@ public:
     TextInputOwnerTransition SetArea(const TextInputOwnerToken& token, TextInputArea area);
     TextInputOwnerTransition OnWindowFocusLost(molga::WindowId windowId,
                                                std::uint64_t nativeSequence);
+    // 실제로 파괴된 창의 상태를 지운다(13.2 D5). 핸들은 이미 무효이므로 플랫폼 호출도,
+    // 세대 할당도, 경계 게시도, 진단도 없다. 0/모르는/이미 지운 id는 아무 일도 하지 않는다.
+    // SDL 파괴는 FOCUS_LOST를 보내지 않으므로 소유자 쪽 정리는 표면/월드 수명이 맡는다.
+    void OnWindowDestroyed(molga::WindowId windowId) noexcept;
     std::optional<TextInputOwnerToken> CurrentOwner(molga::WindowId windowId) const;
 
 private:

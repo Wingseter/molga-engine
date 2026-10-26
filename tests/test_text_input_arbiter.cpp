@@ -1321,3 +1321,80 @@ TEST_CASE("the per-window watermark is a maximum, not the latest sequence") {
     }
     CHECK(f.diagnostics.Diagnostics().empty());
 }
+
+// Task 13.2 (D5=A): 실제 창 파괴는 상태를 지우기만 한다. 파괴된 창 핸들은 이미 무효이므로
+// Clear/Stop/Start/영역 호출도, 세대 할당도, 경계 게시도, 진단도 없다.
+TEST_CASE("actual window destruction erases its state without platform calls") {
+    using molga::platform::PeekTextOwnerGenerationForTesting;
+    TextInputArbiterFixture f;
+    const auto a = f.Arbiter().SetOwner(f.RuntimeGameViewRequest(7, f.TargetA(), true));
+    REQUIRE(a.current);
+    const auto tA = *a.current;
+    const auto other = f.Arbiter().SetOwner(f.RuntimeGameViewRequest(8, f.TargetB(), true));
+    REQUIRE(other.current);
+    const auto tB = *other.current;
+    const TextInputArea area{{1, 2, 30, 10}, 3};
+    REQUIRE(f.Arbiter().SetArea(tA, area).status == kApplied);
+    const auto e500 = f.Stamp(f.Commit(7, 500, "x"));
+    REQUIRE((e500.ownerAtIngest == f.StampOf(tA)));
+    const auto peek = PeekTextOwnerGenerationForTesting();
+    f.ClearCalls();
+
+    f.Arbiter().OnWindowDestroyed(7);
+    CHECK(f.Calls().empty());
+    CHECK_FALSE(f.Arbiter().CurrentOwner(7).has_value());
+    CHECK(PeekTextOwnerGenerationForTesting() == peek);
+    // 옆 창은 그대로다.
+    CHECK(f.Arbiter().CurrentOwner(8) == tB);
+    // 지운 뒤의 옛 토큰은 낡은 토큰이다: 조용히 거절하고 플랫폼을 부르지 않는다.
+    CHECK((f.Arbiter().Release(tA) == Tr(kRejected, kNone, kNone, 0, false, false)));
+    CHECK((f.Arbiter().SetArea(tA, area) == Tr(kRejected, kNone, kNone, 0, false, false)));
+    CHECK(f.Calls().empty());
+    // Accepts는 값만 비교한다. 이미 도장 받은 이벤트는 여전히 옛 소유자의 것이다.
+    CHECK(f.Arbiter().Accepts(tA, e500));
+
+    SUBCASE("repeated, zero and unknown ids are harmless") {
+        f.Arbiter().OnWindowDestroyed(7);
+        f.Arbiter().OnWindowDestroyed(0);
+        f.Arbiter().OnWindowDestroyed(999);
+        CHECK(f.Calls().empty());
+        CHECK(f.Arbiter().CurrentOwner(8) == tB);
+        CHECK(PeekTextOwnerGenerationForTesting() == peek);
+    }
+    SUBCASE("an artificial same-id reacquire starts from an erased watermark") {
+        // 실제 SDL은 프로세스 안에서 창 id를 재사용하지 않는다. 이 행은 워터마크와 영역이
+        // 정말 지워졌는지만 본다 — 남아 있었다면 경계가 500 이상이다.
+        const auto again = f.Arbiter().SetOwner(f.RuntimeGameViewRequest(7, f.TargetA(), true));
+        REQUIRE(again.current);
+        CHECK((again == Tr(kApplied, kNone, *again.current, 1, true, false)));
+        CHECK(again.current->generation > tB.generation);
+        CHECK(again.current->generation > tA.generation);
+        CHECK((f.Calls() == Calls{"Start:7"}));
+        // 영역도 지워졌으므로 같은 영역이 다시 실제 호출이 된다.
+        f.ClearCalls();
+        CHECK(f.Arbiter().SetArea(*again.current, area).status == kApplied);
+        CHECK((f.Calls() == Calls{"SetArea:7"}));
+    }
+    CHECK(f.diagnostics.Diagnostics().empty());
+}
+
+TEST_CASE("window destruction erases a saturated boundary too") {
+    TextInputArbiterFixture f;
+    const auto a = f.Arbiter().SetOwner(f.RuntimeGameViewRequest(9, f.TargetA(), true));
+    REQUIRE(a.current);
+    const auto tA = *a.current;
+    f.Stamp(f.Commit(9, kMax, "x"));
+    REQUIRE(f.Arbiter().SetArea(tA, TextInputArea{{1, 2, 3, 4}, 0}).boundarySequence == kMax);
+    // 경계가 포화되어 어떤 전환도 게시할 수 없다.
+    REQUIRE(f.Arbiter().Release(tA).status == kExhausted);
+    const auto blockers = f.diagnostics.Diagnostics().size();
+    f.ClearCalls();
+
+    f.Arbiter().OnWindowDestroyed(9);
+    CHECK(f.Calls().empty());
+    CHECK_FALSE(f.Arbiter().CurrentOwner(9).has_value());
+    CHECK(f.diagnostics.Diagnostics().size() == blockers);
+    const auto again = f.Arbiter().SetOwner(f.RuntimeGameViewRequest(9, f.TargetB(), true));
+    REQUIRE(again.current);
+    CHECK((again == Tr(kApplied, kNone, *again.current, 1, true, false)));
+}
