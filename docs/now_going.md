@@ -1,7 +1,7 @@
 # Molga Engine - 프로젝트 현황
 
-> 갱신일: **2026-10-25**
-> 확인 기준: branch `brave-carson-cv9y49`, smoke fixture 수정 커밋 **`fbfe841`**(`d8551ad` 다음). Opus implementation review approved (2026-10-25). `system_manage`는 수정과 문서 기록을 포함한 이 브랜치로 fast-forward했다. Push는 사용자 확인 대기.
+> 갱신일: **2026-10-26**
+> 확인 기준: branch `brave-carson-cv9y49`, smoke fixture 수정 커밋 **`fbfe841`**(`d8551ad` 다음). Opus implementation review approved (2026-10-25). `system_manage`는 수정과 문서 기록을 포함한 이 브랜치로 fast-forward했고, `3ecbdaf`까지 `origin/system_manage`에 push됐다(2026-10-26 확인).
 > 검증 환경: **macOS arm64 / Metal**, Debug·Release·ASan·UBSan 전체 suite 각각 **111/111 통과**. 아래 Linux 기록은 이전 실행의 이력이다.
 > 이 문서는 진행 상태와 재개 지점의 요약이다. 승인된 설계와 실행 하위 계획을 대체하지 않는다.
 
@@ -15,7 +15,7 @@
 레거시 `ProcessInput` 경로는 삭제됐다.
 
 **현재 위치: Task 12.3 smoke fixture canvas-root occlusion 후속 수정·검증 완료, Opus 구현 검토 승인(2026-10-25).
-수정 커밋 `fbfe841`과 문서 기록을 포함한 브랜치로 `system_manage` fast-forward 완료. Push는 사용자 확인을 기다린다.
+수정 커밋 `fbfe841`과 문서 기록을 포함한 브랜치로 `system_manage` fast-forward 완료, `origin/system_manage`에 `3ecbdaf`까지 push 완료.
 Milestone 13은 아직 시작하지 않았다.** 통합 뒤 Task 13.1(플랫폼 독립 텍스트 입력 arbiter)부터
 하위 계획 04 순서대로 진행한다. Milestone 14 → 저작·마이그레이션(05) → 패키징(06) → qualification(07)은 후속이다.
 
@@ -72,7 +72,7 @@ signing/notarization, Intel/Universal 2, Linux, Windows, older-macOS qualificati
 | 04 · Task 12.1 | 순서 있는 UI 이벤트, 스냅샷 N 기준 타깃 계획·결과 합산 | `f9ac229`로 반영됨 |
 | 12.1 포인터 소유권 amendment | 장식 UI의 조상 라우팅, 클릭 차단, self-or-ancestor 스크롤 연결 | `5c2fc17`로 반영됨 |
 | 04 · Task 12.2 | identity 기반 포커스·캡처·탐색·단일 이벤트 스크롤 | 반영됨(2026-10-18). `7f57c71` `1717f46` `7aaf24d` `17263ee` `58f0b8c` `f1a5667` `b9c0444` `6c8431d`. 실제 프레임 경로 연결은 12.3 |
-| 04 · Task 12.3 | `UISystem::ProcessFrame`과 실제 입력 경로 통합 | 반영됨. `fbfe841` smoke fixture 후속 수정·네 프리셋 111/111 검증 완료, Opus 구현 검토 승인(2026-10-25), system_manage fast-forward 완료. Milestone 13 미착수 |
+| 04 · Task 12.3 | `UISystem::ProcessFrame`과 실제 입력 경로 통합 | 반영됨. `fbfe841` smoke fixture 후속 수정·네 프리셋 111/111 검증 완료, Opus 구현 검토 승인(2026-10-25), system_manage fast-forward·push 완료. Milestone 13 미착수 |
 | 04 · Milestone 13–14 | IME 소유권, native event/ImGui 연결, 텍스트 편집·표시, 내부 접근성 트리 | 후속 작업 |
 | 05 · Milestone 15 | UI/Text 에디터 저작과 명시적 legacy migration | 후속 작업 |
 | 06 · Milestone 16–17 | macOS resource-root·font/dependency 검증·패키징 정책 | 후속 작업 |
@@ -246,7 +246,7 @@ macOS 등 display가 있는 환경에서만 확인할 수 있는 항목(실제 G
 
 ### 4. 통합 후 후속 작업: Milestone 13 — 아직 시작하지 않음 (Task 13.1 → 13.2 → 13.3)
 
-Opus 구현 검토·수정 커밋 `fbfe841`·`system_manage` fast-forward를 마쳤으며, push는 사용자 확인 전 금지다.
+Opus 구현 검토·수정 커밋 `fbfe841`·`system_manage` fast-forward·`origin/system_manage` push(`3ecbdaf`)를 마쳤다.
 Milestone 13 착수 지시를 받은 뒤 하위 계획 04의 `Task 13.1`(플랫폼 독립 per-window 텍스트 입력 arbiter)부터 시작한다. 12.3이 미리 구현한 부분을
 하위 계획 04의 두 Task에 "Inherited from Task 12.3" 블록으로 적어 뒀다.
 
