@@ -1,8 +1,8 @@
 # Molga Engine - 프로젝트 현황
 
-> 갱신일: **2026-10-26**
-> 확인 기준: branch `task-13.1-text-input-arbiter`(`system_manage` `e36b5fb`에서 분기). Task 13.1 `cf7032a`·`f184fdd`, Task 13.2 `6a7b24e`…`0902147`. 이전 기준: `fbfe841`까지 `origin/system_manage`에 push됨(`3ecbdaf`). 이 브랜치는 아직 push하지 않았다.
-> 검증 환경: **macOS arm64 / Metal**. Task 13.2 기준 Debug·Release 전체 suite 각각 **113/113**, ASan·UBSan은 §8.1의 13개 대상 13/13(2026-10-27). 아래 Linux 기록은 이전 실행의 이력이다.
+> 갱신일: **2026-12-25**
+> 확인 기준: branch `task-13.1-text-input-arbiter`(`system_manage` `e36b5fb`에서 분기). Task 13.1 `cf7032a`·`f184fdd`, Task 13.2 `6a7b24e`…`0902147`. 이전 기준: `fbfe841`까지 `origin/system_manage`에 push됨(`3ecbdaf`). 이 브랜치는 아직 push하지 않았다. 로컬 `main`은 `origin/main` `c7096dd`(PR #27)와 같고, 이 브랜치로 fast-forward할 수 있다.
+> 검증 환경: **macOS arm64 / Metal**. Task 13.2 기준 Debug·Release 전체 suite 각각 **113/113**, ASan·UBSan은 §8.1의 13개 대상 13/13(2026-10-27). 2026-12-25 Debug 재실행은 **112/113**이다(아래 점검 참조). 아래 Linux 기록은 이전 실행의 이력이다.
 > 이 문서는 진행 상태와 재개 지점의 요약이다. 승인된 설계와 실행 하위 계획을 대체하지 않는다.
 
 ## 현재 위치와 즉시 재개 지점
@@ -42,6 +42,26 @@ rejection은 그 환경의 선행 blocker였을 뿐, macOS에서 확인한 원�
 Task 12.2는 2026-10-18에 구현·검증을 마쳤다(커밋 `7f57c71`…`6c8431d`).
 Task 11.3 Step 5e 스크롤 수렴성 amendment는 `c72ac61`에 반영돼 있다.
 
+### 2026-12-25 점검 — Debug 재실행과 CI 상태
+
+마지막 소스 변경은 `0902147`이며, 그 뒤 커밋은 문서와 Serena 설정뿐이다.
+
+**Debug 전체 suite: 113개 중 112개 통과.** `ctest --preset debug -j 6`으로 1315초 걸렸다. `test_font_family`는
+프리셋의 60초 제한에 걸렸고, 단독으로 다시 실행해도 60초를 넘겼다. 제한 없이 네 부분으로 나눠 실행하면
+15케이스가 모두 통과한다(CPU 합계 약 92초). 이 테스트의 Debug 기록은 33초(09-09), 46초(10-01)로 늘어 왔고,
+다른 긴 텍스트 테스트와 달리 `tests/CMakeLists.txt`에 `TIMEOUT 600`이 없다. 병렬 실행에서 58.7초였던
+`test_font_assets`도 같은 상태다. Release·ASan·UBSan은 이번에 다시 실행하지 않았다.
+
+**CI는 `main`에서 실패 중이다.** PR #26(2026-10-02)과 PR #27(2026-10-18) 병합 실행은 7개 작업이 모두 실패했다.
+PR #27 로그 기준으로 전부 Build 단계에서 멈춰 테스트는 실행되지 않았다.
+
+- macOS·Linux·sanitizer: 엔진 저장소 체크아웃에 `lfs: true`가 없다. `resources/text/icudt78l.dat`가 133바이트
+  LFS 포인터로 내려와 `cmake/VerifyTextDependencies.cmake`의 해시 검사가 실패한다. 임시 클론에서 LFS를 받으면
+  계약 해시와 일치함을 확인했다.
+- Windows: `cmake/TextDependencies.cmake`가 ICU의 POSIX `configure`를 직접 실행하며 Windows용 처리가 없다.
+
+테스트 시간 제한과 CI 문제는 모두 아직 고치지 않았다.
+
 ## 현재 권위와 지원 범위
 
 Molga Engine은 C++17 기반의 2D 게임 엔진이며, SDL3 호스트 위에서 editor와
@@ -80,7 +100,7 @@ signing/notarization, Intel/Universal 2, Linux, Windows, older-macOS qualificati
 | 04 · Task 12.1 | 순서 있는 UI 이벤트, 스냅샷 N 기준 타깃 계획·결과 합산 | `f9ac229`로 반영됨 |
 | 12.1 포인터 소유권 amendment | 장식 UI의 조상 라우팅, 클릭 차단, self-or-ancestor 스크롤 연결 | `5c2fc17`로 반영됨 |
 | 04 · Task 12.2 | identity 기반 포커스·캡처·탐색·단일 이벤트 스크롤 | 반영됨(2026-10-18). `7f57c71` `1717f46` `7aaf24d` `17263ee` `58f0b8c` `f1a5667` `b9c0444` `6c8431d`. 실제 프레임 경로 연결은 12.3 |
-| 04 · Task 12.3 | `UISystem::ProcessFrame`과 실제 입력 경로 통합 | 반영됨. `fbfe841` smoke fixture 후속 수정·네 프리셋 111/111 검증 완료, Opus 구현 검토 승인(2026-10-25), system_manage fast-forward·push 완료. Milestone 13 미착수 |
+| 04 · Task 12.3 | `UISystem::ProcessFrame`과 실제 입력 경로 통합 | 반영됨. `fbfe841` smoke fixture 후속 수정·네 프리셋 111/111 검증 완료, Opus 구현 검토 승인(2026-10-25), system_manage fast-forward·push 완료 |
 | 04 · Task 13.1 | 플랫폼 독립 텍스트 입력 arbiter(소유자 토큰·전이 값·전역 세대 할당기, SDL 호출 없음) | 반영됨(2026-10-26). `cf7032a` `f184fdd`. debug·release 전체 112/112, asan·ubsan 대상 통과, 테스트 23케이스/802단언 |
 | 04 · Task 13.2 | host 단일 순서 native 벡터, 도장, SDL 어댑터(점↔픽셀), 순방향 IME 매핑, 포커스 Button 활성화 | 반영됨(2026-10-27). `6a7b24e`…`0902147`. debug·release 113/113, asan·ubsan 13/13, 변이 43개 전부 kill |
 | 04 · Milestone 13–14 (13.3 이후) | ImGui bridge, 텍스트 편집·표시, 내부 접근성 트리 | 13.3 계획 확정, 구현 미착수 |
@@ -348,7 +368,7 @@ external/
 
 resources/text/                # locked ICU data와 dependency contract
 resources/licenses/            # text dependency notices/licenses
-tests/                         # Debug에 등록된 CTest 111개 (2026-10-19, `test_ui_frame` 추가)
+tests/                         # Debug에 등록된 CTest 113개 (2026-12-25 확인)
 docs/                          # 현재 권위, 계획과 이력
 ```
 
@@ -605,7 +625,12 @@ editor/runtime/copied app parity 증거는 하위 계획 07의 최종 qualificat
 
 | 커밋 | 날짜 | 의미 |
 |---|---|---|
-| (이 커밋) | 2026-10-19 | Task 12.3 구현 기록(하위 계획 04)과 이 현황 문서 갱신 |
+| `0902147` | 2026-10-27 | Task 13.2 마지막 수정: 시퀀스 소진 시 집계 입력을 정확히 한 번 해제 |
+| `69297c0` | 2026-10-26 | 수정: 포커스된 버튼은 자신의 selectable을 통해서만 활성화(D7) |
+| `6a7b24e` | 2026-10-26 | Task 13.2 시작: 검사된 SDL 텍스트 입력 플랫폼 경계 |
+| `cf7032a` | 2026-10-26 | Task 13.1: 텍스트 입력 arbiter |
+| `fbfe841` | 2026-10-25 | 수정: smoke fixture의 canvas root 분리 |
+| `580e0f0` | 2026-10-19 | Task 12.3 구현 기록(하위 계획 04)과 이 현황 문서 갱신 |
 | `ee0c8da` | 2026-10-19 | Task 12.3 Step 8: 레거시 포인터 경로 삭제, 정확한 표면 버튼 색 |
 | `419c14e` | 2026-10-19 | 수정(6–7 검토): 포커스를 만든 클릭 전달(Q6), 처리 표면 변경 시 이전 표면 이탈 |
 | `981243f` | 2026-10-18 | Task 12.3 Step 7: standalone runtime이 `ProcessFrame` 사용 |
@@ -638,6 +663,9 @@ editor/runtime/copied app parity 증거는 하위 계획 07의 최종 qualificat
 
 SDL3 platform의 선행 commit은 `dd2cc4b`다. SDL_GPU/Metal Stage 2의 구현·로컬
 qualification은 기존 기준선의 이력이며 현재 UI/Text 작업의 완료를 의미하지 않는다.
+
+2026-12-25 점검에서 미커밋 상태였던 `.serena/project.yml`의 자동 생성 양식 변경은 `796d23e`로 커밋했다.
+아래 두 문단은 2026-10-04 문서 보완 당시의 기록이다.
 
 사용자 제공 선행 코드 점검에서는 `.serena/project.yml`만 미커밋 상태였으나,
 **이번 문서 보완 요청을 시작할 때는 `.serena/project.yml`과 `docs/now_going.md`
