@@ -61,8 +61,11 @@ PR #27 로그 기준으로 전부 Build 단계에서 멈춰 테스트는 실행�
 - Windows: `cmake/TextDependencies.cmake`가 ICU의 POSIX `configure`를 직접 실행하며 Windows용 처리가 없다.
 
 **같은 날 수정한 것.** 두 폰트 테스트에 `TIMEOUT 600`을 주고 함께 실행해 38.4초와 74.8초에 통과했다. CI의 엔진
-체크아웃 네 곳에 `lfs: true`를 넣었다(서브모듈에는 LFS 필터가 없다). 이 CI 수정의 실제 효과는 PR 실행 결과로 확인한다.
+체크아웃 네 곳에 `lfs: true`를 넣었다(서브모듈에는 LFS 필터가 없다). 이 CI 수정의 실제 효과는 PR #28의 첫 실행 결과로 확인한다.
 Windows의 ICU 빌드는 아직 고치지 않았다.
+
+**CI는 수동 실행 전용이다(2026-12-25 사용자 결정).** 실행이 오래 걸려 PR·병합 자동 실행을 껐다. 로컬 검증은
+macOS뿐이므로 Linux·Windows 확인이 필요하면 GitHub Actions에서 `CI`를 직접 실행한다.
 
 ## 현재 권위와 지원 범위
 
@@ -83,7 +86,7 @@ standalone runtime을 제공한다.
 기존 렌더러 qualification의 기록상 생산 경계는 **SDL_GPU Metal on macOS 26.5.1 arm64**다.
 이는 현재 UI/Text 전체의 qualification 완료를 뜻하지 않는다.
 `CMAKE_OSX_DEPLOYMENT_TARGET=11.0`은 빌드 호환 목표일 뿐 macOS 11 실행 지원 증거가 아니다.
-Linux Vulkan과 Windows D3D12의 기존 범위는 configure/build/unit/capability CI이며,
+Linux Vulkan과 Windows D3D12의 기존 범위는 configure/build/unit/capability CI(2026-12-25부터 수동 실행)이며,
 전체 pixel/package/editor E2E는 후속 qualification의 `NOT REQUIRED` 항목이다.
 UI/Text의 color/variable-font rendering, native macOS accessibility bridge,
 signing/notarization, Intel/Universal 2, Linux, Windows, older-macOS qualification은
