@@ -1,7 +1,7 @@
 # Molga Engine - 프로젝트 현황
 
 > 갱신일: **2026-12-25**
-> 확인 기준: branch `task-13.1-text-input-arbiter`(`system_manage` `e36b5fb`에서 분기). Task 13.1 `cf7032a`·`f184fdd`, Task 13.2 `6a7b24e`…`0902147`. 이전 기준: `fbfe841`까지 `origin/system_manage`에 push됨(`3ecbdaf`). 이 브랜치는 아직 push하지 않았다. 로컬 `main`은 `origin/main` `c7096dd`(PR #27)와 같고, 이 브랜치로 fast-forward할 수 있다.
+> 확인 기준: branch `task-13.1-text-input-arbiter`(`system_manage` `e36b5fb`에서 분기). Task 13.1 `cf7032a`·`f184fdd`, Task 13.2 `6a7b24e`…`0902147`. 이전 기준: `fbfe841`까지 `origin/system_manage`에 push됨(`3ecbdaf`). 2026-12-25에 `system_manage`를 이 브랜치까지 fast-forward해 push하고 `main`으로 PR을 열었다. `main`은 `c7096dd`(PR #27)다.
 > 검증 환경: **macOS arm64 / Metal**. Task 13.2 기준 Debug·Release 전체 suite 각각 **113/113**, ASan·UBSan은 §8.1의 13개 대상 13/13(2026-10-27). 2026-12-25 Debug 재실행은 **112/113**이다(아래 점검 참조). 아래 Linux 기록은 이전 실행의 이력이다.
 > 이 문서는 진행 상태와 재개 지점의 요약이다. 승인된 설계와 실행 하위 계획을 대체하지 않는다.
 
@@ -49,8 +49,8 @@ Task 11.3 Step 5e 스크롤 수렴성 amendment는 `c72ac61`에 반영돼 있다
 **Debug 전체 suite: 113개 중 112개 통과.** `ctest --preset debug -j 6`으로 1315초 걸렸다. `test_font_family`는
 프리셋의 60초 제한에 걸렸고, 단독으로 다시 실행해도 60초를 넘겼다. 제한 없이 네 부분으로 나눠 실행하면
 15케이스가 모두 통과한다(CPU 합계 약 92초). 이 테스트의 Debug 기록은 33초(09-09), 46초(10-01)로 늘어 왔고,
-다른 긴 텍스트 테스트와 달리 `tests/CMakeLists.txt`에 `TIMEOUT 600`이 없다. 병렬 실행에서 58.7초였던
-`test_font_assets`도 같은 상태다. Release·ASan·UBSan은 이번에 다시 실행하지 않았다.
+다른 긴 텍스트 테스트와 달리 `tests/CMakeLists.txt`에 `TIMEOUT 600`이 없었다. 병렬 실행에서 58.7초였던
+`test_font_assets`도 같은 상태였다. Release·ASan·UBSan은 이번에 다시 실행하지 않았다.
 
 **CI는 `main`에서 실패 중이다.** PR #26(2026-10-02)과 PR #27(2026-10-18) 병합 실행은 7개 작업이 모두 실패했다.
 PR #27 로그 기준으로 전부 Build 단계에서 멈춰 테스트는 실행되지 않았다.
@@ -60,7 +60,9 @@ PR #27 로그 기준으로 전부 Build 단계에서 멈춰 테스트는 실행�
   계약 해시와 일치함을 확인했다.
 - Windows: `cmake/TextDependencies.cmake`가 ICU의 POSIX `configure`를 직접 실행하며 Windows용 처리가 없다.
 
-테스트 시간 제한과 CI 문제는 모두 아직 고치지 않았다.
+**같은 날 수정한 것.** 두 폰트 테스트에 `TIMEOUT 600`을 주고 함께 실행해 38.4초와 74.8초에 통과했다. CI의 엔진
+체크아웃 네 곳에 `lfs: true`를 넣었다(서브모듈에는 LFS 필터가 없다). 이 CI 수정의 실제 효과는 PR 실행 결과로 확인한다.
+Windows의 ICU 빌드는 아직 고치지 않았다.
 
 ## 현재 권위와 지원 범위
 
