@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Platform/Window.h"            // molga::WindowId
+#include "Rendering/GraphicsDevice.h"   // molga::PixelRectU32 (UI/UILayoutSnapshot.h가 같은 출처를 쓴다)
 #include "UI/UIRuntimeIdentity.h"
 
 #include <cstdint>
@@ -80,6 +82,97 @@ struct TextInputOwnerStamp {
                generation == other.generation;
     }
     bool operator!=(const TextInputOwnerStamp& other) const noexcept {
+        return !(*this == other);
+    }
+};
+
+// 요청자가 검증했다고 주장하는 권한. EditorBridge는 EditorImGui에만, 두 Runtime* 값은
+// RuntimeUITextInput에만 유효하다. 검증되지 않은 런타임 요청은 EditorBridge를 들고
+// 오고, 그 조합은 SetOwner가 거절한다 — 종류와 권한이 어긋난 요청은 소유권을 얻지
+// 못한다.
+enum class TextInputOwnerAuthority : std::uint8_t {
+    EditorBridge,
+    RuntimeStandaloneWindowFocused,
+    RuntimeGameViewKeyboardFocused,
+};
+
+struct TextInputOwnerRequest {
+    molga::WindowId windowId = 0;
+    TextInputOwner owner;
+    TextInputOwnerAuthority authority = TextInputOwnerAuthority::EditorBridge;
+
+    bool operator==(const TextInputOwnerRequest& other) const noexcept {
+        return windowId == other.windowId && owner == other.owner &&
+               authority == other.authority;
+    }
+    bool operator!=(const TextInputOwnerRequest& other) const noexcept {
+        return !(*this == other);
+    }
+};
+
+// 중재기가 발급한 소유 토큰 값. {창, 세대, 소유자} 전부가 맞아야 같은 토큰이다.
+struct TextInputOwnerToken {
+    molga::WindowId windowId = 0;
+    std::uint64_t generation = 0;
+    TextInputOwner owner;
+
+    explicit operator bool() const noexcept {
+        return windowId != 0 && generation != 0;
+    }
+    bool operator==(const TextInputOwnerToken& other) const noexcept {
+        return windowId == other.windowId && generation == other.generation &&
+               owner == other.owner;
+    }
+    bool operator!=(const TextInputOwnerToken& other) const noexcept {
+        return !(*this == other);
+    }
+};
+
+// 플랫폼 입력 영역 호출(SDL의 text input area)에 줄 값. cursorOffset은 rect.x 기준 창
+// 픽셀 오프셋이다.
+struct TextInputArea {
+    molga::PixelRectU32 rect;
+    std::int32_t cursorOffset = 0;
+
+    bool operator==(const TextInputArea& other) const noexcept {
+        return rect == other.rect && cursorOffset == other.cursorOffset;
+    }
+    bool operator!=(const TextInputArea& other) const noexcept {
+        return !(*this == other);
+    }
+};
+
+enum class TextInputOwnerTransitionStatus : std::uint8_t {
+    NoChange,
+    Applied,
+    Rejected,
+    PlatformFailed,
+    GenerationExhausted,
+};
+
+// 변경 API 하나가 돌려주는 값. retired/current는 완전한 토큰이고 boundarySequence는
+// 창별로 엄격 증가한다. boundaryPublished가 거짓이면 boundarySequence는 직전 값
+// 그대로이고 상태도 바뀌지 않았다.
+struct TextInputOwnerTransition {
+    TextInputOwnerTransitionStatus status = TextInputOwnerTransitionStatus::Rejected;
+    std::optional<TextInputOwnerToken> retired;
+    std::optional<TextInputOwnerToken> current;
+    std::uint64_t boundarySequence = 0;
+    bool boundaryPublished = false;
+    bool cancelEngineComposition = false;
+
+    bool Accepted() const noexcept {
+        return status == TextInputOwnerTransitionStatus::NoChange ||
+               status == TextInputOwnerTransitionStatus::Applied;
+    }
+    bool operator==(const TextInputOwnerTransition& other) const noexcept {
+        return status == other.status && retired == other.retired &&
+               current == other.current &&
+               boundarySequence == other.boundarySequence &&
+               boundaryPublished == other.boundaryPublished &&
+               cancelEngineComposition == other.cancelEngineComposition;
+    }
+    bool operator!=(const TextInputOwnerTransition& other) const noexcept {
         return !(*this == other);
     }
 };

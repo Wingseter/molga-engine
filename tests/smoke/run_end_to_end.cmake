@@ -53,7 +53,7 @@ if(NOT editor_result EQUAL 0)
 endif()
 
 file(READ "${EDITOR_REPORT}" editor_report)
-string(FIND "${editor_report}" [["objectCount": 3]] editor_object_count_position)
+string(FIND "${editor_report}" [["objectCount": 6]] editor_object_count_position)
 if(editor_object_count_position EQUAL -1)
     message(FATAL_ERROR
         "Editor smoke did not instantiate the packaged-scene prefab\n${editor_report}")
@@ -124,6 +124,81 @@ file(READ "${PACKAGE_ROOT}/Scenes/stage1.json" packaged_stage1_scene)
 file(READ "${PACKAGE_ROOT}/Scenes/stage2.json" packaged_stage2_scene)
 file(READ "${PACKAGE_ROOT}/Assets/Prefabs/TitleBadge.prefab" packaged_prefab)
 file(READ "${PACKAGE_ROOT}/asset_catalog.json" asset_catalog)
+
+# Canvas roots fill the viewport; authored-size controls must remain their children.
+function(check_ui_object document id expected_parent expected_canvas)
+    string(JSON count LENGTH "${${document}}" gameObjects)
+    math(EXPR last "${count} - 1")
+    set(matches 0)
+    foreach(index RANGE 0 ${last})
+        string(JSON object GET "${${document}}" gameObjects ${index})
+        string(JSON object_id ERROR_VARIABLE id_error GET "${object}" id)
+        if(id_error OR NOT object_id STREQUAL "${id}")
+            continue()
+        endif()
+        math(EXPR matches "${matches} + 1")
+        string(JSON parent GET "${object}" parentId)
+        if(NOT parent STREQUAL "${expected_parent}")
+            message(FATAL_ERROR "${document} UI object ${id}: expected parent ${expected_parent}, got ${parent}")
+        endif()
+        string(JSON component_count LENGTH "${object}" components)
+        math(EXPR last_component "${component_count} - 1")
+        set(types "")
+        foreach(component RANGE 0 ${last_component})
+            string(JSON type GET "${object}" components ${component} type)
+            list(APPEND types "${type}")
+        endforeach()
+        set(has_canvas FALSE)
+        if("UICanvas" IN_LIST types)
+            set(has_canvas TRUE)
+        endif()
+        if(NOT has_canvas STREQUAL "${expected_canvas}")
+            message(FATAL_ERROR "${document} UI object ${id}: expected UICanvas=${expected_canvas}")
+        endif()
+        foreach(required_type IN LISTS ARGN)
+            if(NOT required_type IN_LIST types)
+                message(FATAL_ERROR "${document} UI object ${id}: missing ${required_type}")
+            endif()
+        endforeach()
+    endforeach()
+    if(NOT matches EQUAL 1)
+        message(FATAL_ERROR "${document}: expected one UI object ${id}, found ${matches}")
+    endif()
+endfunction()
+
+check_ui_object(packaged_main_scene 1101 -1 TRUE RectTransform)
+check_ui_object(packaged_main_scene 1102 -1 TRUE RectTransform)
+check_ui_object(packaged_main_scene 1103 -1 TRUE RectTransform)
+check_ui_object(packaged_stage1_scene 2102 -1 TRUE RectTransform)
+check_ui_object(packaged_stage2_scene 3102 -1 TRUE RectTransform)
+check_ui_object(packaged_main_scene 1001 1101 FALSE UIButton SceneLoadButton)
+check_ui_object(packaged_main_scene 1002 1102 FALSE UIButton PlayerPrefsButton)
+check_ui_object(packaged_stage1_scene 2002 2102 FALSE UIButton SceneLoadButton)
+check_ui_object(packaged_stage2_scene 3002 3102 FALSE UIButton SaveSlotButton)
+check_ui_object(packaged_prefab 1 -1 FALSE RectTransform UILabel)
+
+string(JSON main_count LENGTH "${packaged_main_scene}" gameObjects)
+math(EXPR last_main "${main_count} - 1")
+set(badge_instances 0)
+foreach(index RANGE 0 ${last_main})
+    string(JSON instance ERROR_VARIABLE instance_error
+        GET "${packaged_main_scene}" gameObjects ${index} prefabInstance)
+    if(instance_error)
+        continue()
+    endif()
+    string(JSON guid GET "${instance}" guid)
+    if(guid STREQUAL "33333333333333333333333333333333")
+        math(EXPR badge_instances "${badge_instances} + 1")
+        string(JSON root GET "${instance}" rootId)
+        string(JSON parent GET "${instance}" parentId)
+        if(NOT root EQUAL 1003 OR NOT parent EQUAL 1103)
+            message(FATAL_ERROR "TitleBadge must retain rootId 1003 beneath canvas 1103")
+        endif()
+    endif()
+endforeach()
+if(NOT badge_instances EQUAL 1)
+    message(FATAL_ERROR "Expected one packaged TitleBadge prefab instance")
+endif()
 
 function(find_catalog_record_index guid out_index)
     string(JSON record_count LENGTH "${asset_catalog}" records)
@@ -568,7 +643,7 @@ file(READ "${RUNTIME_REPORT}" runtime_report)
 set(EXPECTED_REPORTS
     [["status": "ok"]]
     [["scenePath": "Scenes/stage2.json"]]
-    [["objectCount": 3]]
+    [["objectCount": 4]]
     [["frames": 720]]
     [["graphicsApi": "sdlgpu"]]
     [["graphicsDriver": "metal"]]
@@ -593,7 +668,7 @@ set(EXPECTED_REPORTS
     [["koreanFontGlyphsPresent": true]]
     [["koreanGlyphAtlasReady": true]]
     [["koreanGlyphQuads": 8]]
-    [["uiComponentsLoaded": 5]]
+    [["uiComponentsLoaded": 6]]
     [["platformerPlayersLoaded": 1]]
     [["physicsBodiesLoaded": 2]]
     [["physicsShapesLoaded": 2]]

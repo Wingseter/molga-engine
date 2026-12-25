@@ -883,7 +883,7 @@ a stale snapshot` guards it.
 - Consumes: `PlannedUIEvent`, snapshot hit records, `UISelectable`, scroll runtime APIs, and full identity resolution.
 - Produces: `UIFocusSystem::HandleEvent`, `UIScrollSystem::HandleEvent`, `{windowId,worldGeneration}`-owned hover/pressed/capture/focus tables, stage-target validation, inner-to-outer scroll consumption, and deterministic navigation.
 
-- [ ] **Step 1a: Write the failing component-replacement focus test.**
+- [x] **Step 1a: Write the failing component-replacement focus test.**
 
   ```cpp
   TEST_CASE("component replacement cannot inherit focus") {
@@ -896,7 +896,7 @@ a stale snapshot` guards it.
   }
   ```
 
-- [ ] **Step 1b: Write the failing pointer-departure/window-loss distinction.**
+- [x] **Step 1b: Write the failing pointer-departure/window-loss distinction.**
 
   ```cpp
   TEST_CASE("pointer departure differs from native focus loss") {
@@ -911,19 +911,19 @@ a stale snapshot` guards it.
   }
   ```
 
-- [ ] **Step 1c: Write the failing focus/capture lifecycle matrix.**
+- [x] **Step 1c: Write the failing focus/capture lifecycle matrix.**
 
   Cover pointer focus, keyboard/gamepad focus, pointer capture, disabled/inactive cleanup, world release, and native focus loss. Each case supplies the starting full identities, one event/mutation, and exact focused/captured identities afterward.
 
-- [ ] **Step 1d: Write failing explicit-navigation tests.**
+- [x] **Step 1d: Write failing explicit-navigation tests.**
 
   Test all four explicit refs plus invalid/missing explicit refs; every row checks the frozen runtime and canonical targets copied into snapshot N.
 
-- [ ] **Step 1e: Write failing automatic-navigation ranking tests.**
+- [x] **Step 1e: Write failing automatic-navigation ranking tests.**
 
   Test half-plane eligibility, primary/secondary distance, stable sibling path, stable object-ID tie break, and no eligible target with exact chosen identities.
 
-- [ ] **Step 1f: Write a failing same-batch navigation projection test.**
+- [x] **Step 1f: Write a failing same-batch navigation projection test.**
 
   ```cpp
   TEST_CASE("navigation projects key focus but stamped text keeps its owner") {
@@ -949,7 +949,7 @@ a stale snapshot` guards it.
 
   Add a second `None`-stamped commit and require no target. An unstamped/`None` text event is never treated as a key event and never receives projected focus.
 
-- [ ] **Step 2: Write failing ordered scroll-handler tests.**
+- [x] **Step 2: Write failing ordered scroll-handler tests.**
 
   Feed `Scroll(-7,+11)`, pointer drag `(+3,-5)`, then gamepad vertical axis `-13` as three `PlannedUIEvent` values. Call `HandleEvent` once per plan and assert the scroll audit/state preserves that exact sequence and signed fields. Disabled horizontal axis must ignore X without rewriting Y.
 
@@ -961,7 +961,7 @@ a stale snapshot` guards it.
 
   Expected: compilation fails on `UIFocusSystem` and one-event scroll handlers.
 
-- [ ] **Step 4: Define focus and capture APIs around full identities.**
+- [x] **Step 4: Define focus and capture APIs around full identities.**
 
   ```cpp
   class UIFocusSystem {
@@ -985,31 +985,31 @@ a stale snapshot` guards it.
 
   Tables are keyed first by `{windowId,worldGeneration}` and hold complete target identities only. A window event touches only its exact surface key. Revalidate at frame start and after each callback that can mutate hierarchy/components; `OnWorldReleased` removes every window entry for that generation.
 
-- [ ] **Step 5a: Implement explicit navigation resolution.**
+- [x] **Step 5a: Implement explicit navigation resolution.**
 
   Resolve `SceneObjectRef` in the current world and verify the resulting active/interactable `UISelectable` full identity. An invalid ref leaves focus unchanged and reports `ReferenceInvalid` once.
 
-- [ ] **Step 5b: Implement automatic navigation ranking.**
+- [x] **Step 5b: Implement automatic navigation ranking.**
 
   Rank eligible snapshot-N candidates by requested half-plane, primary-axis distance, secondary-axis distance, sibling path, stable object ID, then component instance ID. Never read current component geometry after N is frozen.
 
-- [ ] **Step 5c: Project navigation into later same-batch plans.**
+- [x] **Step 5c: Project navigation into later same-batch plans.**
 
   `UIFocusSystem::ProjectEvent` reads only `UIHitTargetSnapshot::navigation` and snapshot rect/order. The navigation event itself retains the pre-transition focused target; after planning it writes the chosen identity into `UIPlanningState::focused`, so subsequent key/gamepad events target it. Text/edit remains bound to `ownerAtIngest`. It invokes no callback and does not mutate runtime focus.
 
-- [ ] **Step 5c2: Resolve the frozen focus stage only.**
+- [x] **Step 5c2: Resolve the frozen focus stage only.**
 
   `UIFocusSystem::HandleEvent` uses `planned.TargetFor(Focus)`, returns it as `resolvedStageTarget`, and never treats the action component or `textInputTarget` as the selectable. Foreign-window/window-focus plans with no focus target may clear only the matching surface state and return no stage target.
 
-- [ ] **Step 5d: Publish real focus/capture visual invalidation.**
+- [x] **Step 5d: Publish real focus/capture visual invalidation.**
 
   When `HandleEvent` actually changes focused/captured/hovered state visible in the next snapshot, acquire `UIRuntimeInvalidationClock::Advance(SemanticDirty)` before publishing the table mutation. Exhaustion leaves prior runtime state/snapshot visible, reports a blocker, and never lets `UILayoutSystem`'s fast path return a stale focus visual. Pure projection does not advance the clock.
 
-- [ ] **Step 6: Move UIButton runtime state into the router.**
+- [x] **Step 6: Move UIButton runtime state into the router.**
 
   Store hover/pressed/clicked-by-frame in identity-keyed runtime tables. Before publishing a changed visible state, acquire `Advance(SemanticDirty)` exactly once; a no-op event does not advance. Keep source-compatible `UIButton::{IsHovered,IsPressed,WasClickedThisFrame}` getters backed by the active router facade, but serialize only authored colors, sorting, interactability, and callback metadata.
 
-- [ ] **Step 7: Add one-event scroll handling.**
+- [x] **Step 7: Add one-event scroll handling.**
 
   ```cpp
   UIEventHandlerResult UIScrollSystem::HandleEvent(
@@ -1020,7 +1020,7 @@ a stale snapshot` guards it.
 
   Map `logicalDelta.x/y` directly for wheel/drag and map `axisValue` plus the named control axis for gamepad. Walk only `planned.scrollTargetsFromSnapshotN` from inner to outer, re-resolve each full identity, and stop at the first enabled target whose `ApplyInput` reports consumption; return that target/ordinal as the Scroll-stage result. An inner target at its boundary may decline so the exact delta reaches its outer ancestor once. Handle one plan only, project `UIScrollMutation` into `UIEventHandlerResult::{actionMask,arrangementDirty,visualDirty}`, and never iterate or retain `orderedEvents`.
 
-- [ ] **Step 8: Run focus, input, scroll, and serialization green gates.**
+- [x] **Step 8: Run focus, input, scroll, and serialization green gates.**
 
   ```bash
   cmake --build --preset debug --target test_ui_focus test_ui_input \
@@ -1039,6 +1039,228 @@ a stale snapshot` guards it.
     tests/test_ui_input.cpp tests/test_ui_scroll.cpp
   git commit -m "feat: add identity-safe UI focus and navigation"
   ```
+
+#### Implementation record — Task 12.2 (2026-10-18)
+
+Landed as ten commits on `claude/brave-carson-cv9y49` instead of Step 9's single
+commit (the red gate and the review loop made one commit per step the honest unit):
+
+| Commit | Content |
+|---|---|
+| `7f57c71` | Step A: `UIInteractionStateTable` (new `src/UI/UIInteractionState.{h,cpp}`), `UIButton` getters read it, legacy `ApplyPointerState` adapter, `UISystem::OnWorldReleased` wiring |
+| `1717f46` | Step B: `UIInputRouter::HandleEvent` is the single authority for hover, press, capture and click (R7); `PlannedUIEvent::capturedPointerFromSnapshotN` |
+| `7aaf24d` | fix after the A–B review: reclaim reached through `UISystem`, legacy hover churn, once-only exhaustion Blocker, stale-release cleanup |
+| `17263ee` | Step C: `UIFocusSystem` focus/capture/cleanup, `UINavigationDirectionOf`, `tests/test_ui_focus.cpp` |
+| `58f0b8c` | Step D: explicit and automatic navigation projected from snapshot N, `UINavigationCandidateLess` |
+| `f1a5667` | fix after the C–D review: foreign-snapshot guard in `Revalidate`, once-per-fact `ui.focus` reports |
+| `b9c0444` | Step E: `UIScrollSystem::HandleEvent`, `ScrollAxisOf` |
+| `b2d2403` | this record and `docs/now_going.md` |
+| `6c8431d` | fix after ASan: `UIButton::ClearRuntimePointerState` builds the identity directly (world generation, object id, runtime type id, instance id) instead of through `CaptureTarget`, so `OnDisable` during an in-place teardown of `World::Objects()` no longer walks freed slots (heap-use-after-free); destroying a button now clears its table entries |
+| (이 커밋) | ASan record and the `6c8431d` semantics |
+
+**User decisions (2026-10-18).**
+- **Q1 — `UIInputEvent::control` domain: engine enums.** `Key` = `static_cast<uint32_t>(Input::KeyCode)`
+  (HID/scancode positions, layout-independent), `GamepadButton` = `Input::GamepadButton`,
+  `GamepadAxis` = `Input::GamepadAxis`. Task 13.2 will use `Input::MouseButton` for
+  `PointerButton`. The mapping is isolated in two functions so a different domain changes
+  two functions: `UINavigationDirectionOf()` (`UIFocusSystem.h`) and `ScrollAxisOf()`
+  (`UIScrollSystem.h`).
+- **Q2 — gamepad scroll axes: right stick only.** `RightX` → horizontal, `RightY` → vertical.
+  `LeftX`, `LeftY`, `LeftTrigger`, `RightTrigger` and unknown values are a scroll-stage no-op
+  (tested for each, plus a positive control on `RightY`). This changed the planner's default of
+  "both sticks".
+- **Q3 — drag scrolling: only from a captured press on an interactable element.** A pointer
+  motion drag-scrolls only when its plan was made while the pointer was captured from snapshot
+  N (`capturedPointerFromSnapshotN`); an uncaptured hover motion carrying the same delta moves
+  nothing. Non-interactable content that captures a drag is deferred to Task 15.3. A release that
+  routes to the captured identity in N still clicks after a drag — 12.2 has no click cancellation.
+- **Q4a.** Gamepad sticks never navigate focus; only arrow keys (`Input::KeyCode` Up/Down/Left/Right)
+  and D-pad buttons do. **Q4b.** Activation of the focused element (Enter/Space/gamepad South →
+  Click) is **out of 12.2** and owned by Task 13.2 together with R10 (see that task's inherited
+  obligations). **Q4c.** Semantic-generation exhaustion fails closed: no Press, Click or Focus is
+  delivered, the prior state stays, one Blocker is reported. **Q4d.** Selectables with navigation
+  mode `None` are excluded as automatic-navigation destinations; a source with mode `None`
+  produces no destination (focus unchanged, no diagnostic).
+- Not a user question (design §8.2, "stale identities are skipped ... nothing retargeted"): a scroll
+  chain entry that no longer resolves is skipped with one `ReferenceInvalid` and the walk continues
+  outward.
+
+**What the code does now.**
+- *One store, three writers.* `UIInteractionStateTable::Get()` is a process-global table keyed by
+  `{windowId, worldGeneration}` and by full component identity (never destroyed, like
+  `UIScrollSystem::Get()`; reclaimed through `World → NotifyUIWorldReleased → UISystem::OnWorldReleased`).
+  `Apply()` is the only entry that changes visible state: it normalises, compares, and acquires
+  `Advance(SemanticDirty)` **once** per visible difference (hovered, pressed, focused, capture,
+  hovered id). A change that only flips `clickedThisFrame` is stored without advancing; a no-op
+  neither stores nor advances. On exhaustion nothing is stored and one `LayoutInvalid` Blocker is
+  reported per world generation, a latch shared by every writer (first refusal reports, later ones
+  are silent). The writers are the router (pointer action state), `UIFocusSystem` (focus and cleanup)
+  and the legacy `UIButton::ApplyPointerState` adapter, which writes the reserved surface
+  `{windowId = 0, worldGeneration}` and still calls `InvokeOnClick()` whenever its filtered `clicked`
+  is true, even for a button with no valid identity.
+- *R7 closed.* `UIButton` has no `hovered_/pressed_/clickedThisFrame_` members. The router decides a
+  click from snapshot N (`PointerActionRouteAt` at the release point equals the captured identity),
+  never asks the live `interactable_`, and invokes the callback as the last statement of dispatch.
+  `IsHovered()/IsPressed()` return `interactable_ && table`; `WasClickedThisFrame()` is not masked.
+  Targetless pointer plans mirror `PlanNext`'s projection into the table (departure; press over
+  nothing; uncaptured motion over nothing; uncaptured release), and a release or departure whose
+  target no longer resolves still clears capture, pressed, hover and the dead identity's entry
+  before reporting `ReferenceInvalid` once.
+- *Focus.* `UIFocusSystem` has no data members; focus and pointer capture live in the table. A press
+  moves focus to the frozen focus target after re-resolving all four identity fields (a press with
+  no focus target leaves focus unchanged, matching `PlanNext`). `Revalidate` drops focus, capture,
+  hover and button entries whose component was replaced, removed, deactivated or made
+  non-interactable; it returns without touching anything if the snapshot's world generation is not
+  the world's. `ClearPointerState` (pointer departure) keeps keyboard/gamepad focus;
+  `OnNativeWindowFocusLost` and `WindowFocus(false)` through `HandleEvent` clear focus, capture, hover
+  and pressed.
+- *Navigation.* `ProjectEvent` reads only snapshot N and writes `focusDestinationFromSnapshotN` and
+  `projected.focused`; it never touches the table, the clock or a callback, and writes nothing into an
+  ineligible plan. Explicit mode follows the reference frozen at publication and requires a focusable
+  record for it; an unset explicit direction does **not** fall back to automatic navigation, and a
+  mode-`None` selectable is still a valid *explicit* target (Q4d covers automatic destinations only).
+  Automatic mode ranks by half-plane, primary distance, secondary distance, sibling path, object id,
+  component instance id, in doubled raw coordinates (no halving), as the pure
+  `UINavigationCandidateLess`. The object-id and instance-id tiers are unreachable from a scene (each
+  canvas root has a distinct `siblingPath`; one `UISelectable` per object) and are tested with
+  hand-built keys, like P13. `HandleEvent` re-resolves the frozen destination in the live world and
+  commits only that identity; a destination that no longer resolves is not retargeted.
+- *Scroll.* `UIScrollSystem::HandleEvent` handles one plan: a wheel event (`logicalDelta`), a captured
+  pointer motion (`logicalDelta`), or a gamepad axis (`axisValue` on the axis `ScrollAxisOf` names). It
+  walks `planned.TargetFor(Scroll, n)` from the inner target outward, re-resolves each full identity,
+  and stops at the first target whose `ApplyInput` returns `changed`, reporting that target and
+  ordinal. A boundary target declines, so the exact delta reaches its ancestor once. `StepAxis`,
+  `AdvanceTick` and `MulQ6*` are untouched. Consumption is `mutation.changed`; the first touch of an
+  unseeded view can therefore count as consumption through `seededOffset` — documented, not special-cased.
+- *Handler results.* Every handler echoes `sequence`, stage, ordinal and `TargetFor(stage, ordinal)`.
+  A targetless result carries only dirty flags; an ineligible plan yields an echo with no target and
+  no flags (the accumulator rejects a sequence mismatch). A focus-stage press sets only the `Focus`
+  bit and `visualDirty`; navigation sets `Navigate|Focus`, `consumed` and `resultingFocus`.
+  The compile-time ban on vector-processing APIs now covers `UIFocusSystem` (a `static_assert` beside
+  the router's and the scroll system's), and `test_ui_input` checks the one-event `HandleEvent` signature
+  of the router, the focus system and the scroll system with `std::is_same`.
+  `visualDirty` on the router's result means "visible table state actually changed", which is a change
+  of meaning from 12.1's record.
+- *Diagnostics.* `ui.input` (router), `ui.focus`, `ui.scroll` (existing rate limiter). `ui.focus`
+  `ReferenceInvalid` has exactly two causes: (a) an explicit reference N froze but does not publish as
+  focusable, (b) a destination or press target that no longer resolves. Each is reported once per world
+  generation and fact (source object + direction, or the unresolved target) through
+  `UIInteractionStateTable::FirstReportOfFact`, bounded to 256 facts per world (a new fact past the
+  bound is not reported, without the one-time notice `ui.scroll` emits) and reclaimed with the
+  world. A reference the layout rejected at publication stays a `ui.layout` report and is silent here.
+
+**Step E expected values.** The plan-review amendment said to seed the inner view mid-range with
+`UIScrollState{{0, -3200}, {}}` and expect `-3189`, `-3194`, `-3207` for `Scroll(-7,+11)`, drag
+`(+3,-5)` and axis `-13`. Verified against the real `ApplyInput` math, not assumed: scroll sensitivity
+is 1.0, so `MulQ6NearestAway(v, 64) == v` exactly; the fixture's chain is vertical-only, so the X
+component of the wheel and of the drag is not consumed and Y is not rewritten; the sums are
+`-3200 + 11 = -3189`, `-3189 - 5 = -3194`, `-3194 - 13 = -3207`, and the test observed exactly those,
+with X at 0 after every event and the outer view never touched. The authority's input values were not
+changed. The first plan draft's `-11, -16, -29` came from an unseeded start and the wrong sign; an
+unseeded view starts at the legal maximum (0), where `+11` clamps. One deliberate difference: the axis
+event uses `RightY`, because under Q2 a `LeftY` event is a no-op (the same `-13` on `LeftY` is asserted
+to move nothing).
+
+**Deviations from the plan text.**
+- **R-2.** `Revalidate`, `ClearPointerState` and `OnNativeWindowFocusLost` take an explicit
+  `TextDiagnosticSink&` (the same kind of deviation as 12.1's accumulator sink); `OnWorldReleased` keeps
+  the plan signature.
+- **R-4.** Explicit navigation resolves from the reference frozen in N (it must also be the focus target of
+  a focusable record in N); the live world is consulted only to re-resolve the destination's four fields
+  at dispatch, not to choose it.
+- **R-5.** The extra source pair `src/UI/UIInteractionState.{h,cpp}` is not in the file list. The legacy
+  `ProcessInput` path writes through the reserved surface key `{0, worldGeneration}`
+  (`kLegacyPointerSurfaceWindow`); SDL window ids are never 0.
+- **R-6.** `PlannedUIEvent::capturedPointerFromSnapshotN` in `UIInputEvent.h` (not in the file list):
+  a value the planner sets in its captured branch so a drag can be told from a hover motion.
+- **R-7.** One-line wiring in `UISystem::OnWorldReleased`, plus (fix `7aaf24d`) moving the legacy
+  pre-clear into `GatherButtons`' excluded branch so a steady hover through `ProcessInput` advances
+  `SemanticDirty` 0 times per frame instead of twice. Legacy `ProcessInput` otherwise advances it once
+  per visible hover/press change (it previously did not advance at all) — perf-only.
+- **R-9.** A stale scroll-chain entry is skipped with one `ReferenceInvalid` and the walk continues.
+- **D4.** `UILayoutSystem::Build` still reads `button->CurrentColor()` (any-surface OR); production button
+  colour still comes from the legacy `CollectRender`, so nothing production-visible changed.
+- `OnNativeWindowFocusLost(WindowId)` clears **every generation** of that window.
+- The test fixture's `Dispatch` does not call `Revalidate`; tests call it where the lifecycle needs it.
+- `SetEnabledFromSerializedState(false)` disables a component without `OnDisable`, so `Revalidate` is the
+  only cleanup for that path (the lifecycle matrix uses it on purpose). `RemoveComponent`, a running
+  world's `SetActive(false)`, and destroying the GameObject (`World::RemoveByIds` when the World held the
+  last reference, a scene replaced through `Objects()`, `World::Clear`/teardown) clean up through
+  `UIButton::OnDisable` first, which pre-empts `Revalidate`. `OnDisable` clears by an identity built
+  directly from the owner's world generation, object id, runtime type id and instance id, without the
+  `World::FindById` membership check: during an in-place teardown of `objects_` that walk reads freed
+  slots (fix `6c8431d`). Component instance ids are process-unique and never reused, so that identity can
+  only name the component being disabled. An object removed while another owner still holds it (an
+  editor delete kept for undo) is not destroyed and gets no `OnDisable`; its entries stay until
+  `Revalidate`, a stale release, or world release.
+- **Step 3's red gate was not run as written**, so Step 3 stays unticked: for Steps C and D the code
+  was written before the tests; for Step E the tests were written first but the failing build was not
+  executed separately. The mutation runs below are the evidence that the tests discriminate. Step 9 stays
+  unticked: the work landed as the commits above, not as the plan's single commit.
+
+**Mutation evidence.** Each named mutation turned at least one named test red and was reverted.
+Steps A–D and the reviews are as given in the implementers' and reviewers' reports, not re-run for
+this record:
+A/B — an `IsInteractable()` check restored in the click path; `Apply` without `Advance`. Fix `7aaf24d` —
+reclaim wiring removed; legacy pre-clear restored; exhaustion latch disabled; stale-release erase removed.
+C — no focus on press; `WindowFocus(false)` keeping capture; `Revalidate` ignoring hierarchy;
+`ClearPointerState` clearing focus; the `active` check removed; an axis treated as navigation; exhaustion
+ignored. D — inert `ProjectEvent` (six cases red); primary/secondary swapped; half-plane test removed;
+secondary tier dropped; sibling-path tier dropped; `None` exclusion dropped; object-id tier dropped;
+instance-id tier reversed; explicit navigation ignoring the focusable record; no re-resolve at dispatch;
+no explicit-reference report; `ProjectEvent` writing into an ineligible plan. Reviewers — removal of the
+`OnWorldReleased` wiring (caught after the fix), stale `clearPressed`, `None` exclusion, `Revalidate`
+capture drop. Fix `f1a5667` (this implementer) — the world-generation guard in `Revalidate` removed;
+`FirstReportOfFact` never deduping; the ledger erase in `OnWorldReleased` removed. Step E (this
+implementer) — chain walked outer→inner; `changed == false` treated as consumed; the captured check
+dropped so hover motion scrolls; `LeftY` added to `ScrollAxisOf`; a stale entry stopping the walk instead
+of continuing. Each of this implementer's runs (three for `f1a5667`, five for Step E) restored the file from a
+checksummed backup, and the checksums matched afterwards.
+
+**Verification (Linux GCC 13 Debug, `build/debug`, 2026-10-18).** `cmake --build --preset debug -j4`:
+116/116, exit 0. `ctest --test-dir build/debug -R '^(test_ui_focus|test_ui_input|test_ui_scroll|test_scene_serializer)$'`
+(Step 8's gate): 4/4 passed — `test_ui_focus` 5.2 s (17 cases), `test_ui_input` 15.7 s (73 cases, was 52),
+`test_ui_scroll` 54.6 s (52 cases, was 51), `test_scene_serializer` 0.01 s. Also passed:
+`test_ui` 7.3 s (30 cases, was 29), `test_ui_layout` 7.8 s, `test_ui_components`, `test_scene_runtime`.
+`ctest --test-dir build/debug -L unit -LE "smoke|pixel|e2e"`: 101 tests, **98 passed, 3 failed** in 325 s —
+`test_ui_render_clip` and `test_gpu_retirement` (`Failed to initialize SDL3: No available video device`:
+no GPU host in this container) and `test_text`. `test_text` fails even when run alone with ctest
+(`test_text.cpp:1312`, "an authored family wins over a legacy single-face pick"); only the single case
+selected with `-tc` passes. It is pre-existing at `c72ac61` and its cause is unconfirmed; it is tracked
+separately and not a 12.2 regression. The registered test count is 110 (109 + `test_ui_focus`).
+`rg 'orderedEvents' src/UI` still finds only the `UIFrameInput` field and its comment; the
+`Drain(Text|NativeText)|PendingTextEvents|vector<.*PlannedUIEvent>` search finds nothing in
+`src/UI src/Platform src/Core`; `ApplyPointerState` appears only in `UIButton.*`, `UISystem.cpp` (legacy) and
+a comment. **ASan (Linux GCC 13, `build/asan`, after fix `6c8431d`):** `test_ui_focus`, `test_ui_input`,
+`test_ui` and `test_ui_scroll` 4/4 passed with `ASAN_OPTIONS=new_delete_type_mismatch=0` (the third-party
+DXC shader compiler run during the build trips that check; leak detection stayed on). The first ASan run
+found the `UIButton::OnDisable` heap-use-after-free fixed in `6c8431d`. After that fix, Debug
+`test_ui_input` (75 cases, 15.6 s) and `test_ui_focus` (17 cases, 5.2 s) were re-run and passed; the other
+Debug figures above are from `b9c0444`. **Not run:** Release, UBSan, macOS, ASan for the rest of the unit suite.
+
+**Carried forward, each with an owner.**
+- **Task 12.3.** Seed `UIPlanningState` from `UIInteractionStateTable::Surface`; reconcile the router's
+  hover with the planner's projected hover (for a captured motion or release outside the target the router
+  writes "target under the pointer, or none" while `PlanNext` keeps the captured target; for an uncaptured
+  release `PlanNext` updates hover and the router leaves it). Call `Revalidate` at frame start and after
+  every callback that can mutate the hierarchy or components. There is no `ClearFrameTransients` in 12.2:
+  a router-path click bit persists until that button's entry is next written, `WasClickedThisFrame()` ORs
+  across surfaces, and window focus loss keeps the bit, so a surface can linger after a click until the
+  next write or world release — 12.3 owns the per-frame reset. Switch `UILayoutSystem.cpp` (the
+  `CurrentColor()` call in `Build`) to `ButtonState({surfaceWindowId, world.Generation()}, …)`, then delete
+  the legacy surface key, `UIButton::ApplyPointerState`, and `UISystem::{capturedOwner_, capturedObjectId_,
+  ResetPointerCapture}`. A destroyed object's `UIButton` entries are cleared by its `OnDisable` (`6c8431d`); other dead
+  identities (a focused `UISelectable`, an object removed while another owner holds it, a component
+  disabled without `OnDisable`) and the legacy `{0, gen}` surface stay in the table until
+  `Revalidate`/`OnWorldReleased` (`Revalidate` walks router surfaces only); harmless because identities are
+  never reused, but a leak until then. `Revalidate` keeps a focus whose record N no longer publishes (for
+  example a disabled `UICanvas` subtree): key plans become targetless. Automatic navigation may choose a
+  clipped or masked-out record (empty `logicalClip`); the authority is silent.
+- **Task 13.2.** R10 (primary-button-only clicks and capture); `PointerButton.control = Input::MouseButton`;
+  activation of the focused element (Enter/Space/gamepad South → Click), which has no owner in this
+  subplan until now (user decision Q4b). Recorded under that task's inherited obligations.
+- **Task 14.1 / 15.3** are unchanged: bare `UITextInput` focus; ScrollView preset background; plus
+  drag-capture of non-interactable scroll content (Q3).
 
 ### Task 12.3: Make `UISystem::ProcessFrame` the sole ordered-vector loop
 
@@ -1085,7 +1307,7 @@ a stale snapshot` guards it.
 - Consumes: layout/render/hit snapshots, ordered frame values, one-event router/focus/scroll APIs, and runtime `World&`.
 - Produces: global `UISystem::{ProcessFrame,CollectRender,OnWorldReleased}`, `UIFixedTickClock`, exact coalesced N/N+1 publication, one shared action audit, sink-bearing rendering, and world-aware production/canonical tick calls.
 
-- [ ] **Step 1: Write the failing one-loop and N/N+1 test.**
+- [x] **Step 1: Write the failing one-loop and N/N+1 test.**
 
   Create events `[pointer-down, pointer-up, key-down]`; the click callback hides itself and requests layout twice before publication. Assert one plan per event, one pointer-only geometry hit, one vector-loop visit per sequence, one coalesced N+1 build, zero N+1 re-hit-tests, and no `ReflowDeferred` diagnostic for either pre-publication request.
 
@@ -1106,11 +1328,11 @@ a stale snapshot` guards it.
   }
   ```
 
-- [ ] **Step 1a2: Write a failing post-publication deferral test.**
+- [x] **Step 1a2: Write a failing post-publication deferral test.**
 
   Install a test publication observer that invalidates layout only after N+1 is atomically published. Require that mutation to remain dirty for the next frame, exactly one rate-limited `ReflowDeferred`, no N+2 build in the current frame, and one rebuild at the next `ProcessFrame`. The observer is test instrumentation around publication, not an implementation callback exposed to gameplay.
 
-- [ ] **Step 1b: Write a failing replayed-native-sequence test.**
+- [x] **Step 1b: Write a failing replayed-native-sequence test.**
 
   ```cpp
   TEST_CASE("ProcessFrame rejects a native batch replay before dispatch") {
@@ -1127,7 +1349,7 @@ a stale snapshot` guards it.
 
   Also pass `{42,42}` and `{44,43}` in fresh fixtures. Reject the complete batch before any callback; do not silently sort or partially dispatch it. Give detached surface 20 the same valid sequence values already completed by surface 10 and require independent acceptance, then replay them on surface 20 and require rejection. Pass a frame whose `UIFrameInput::windowId` differs from snapshot N's `surfaceWindowId` and require no planning/dispatch/publication. Canonical trace order remains the separate nonzero `traceOrdinal` field and never relaxes native `sequence` monotonicity.
 
-- [ ] **Step 1c: Write failing production/canonical deterministic-tick tests.**
+- [x] **Step 1c: Write failing production/canonical deterministic-tick tests.**
 
   Feed elapsed nanoseconds `{7'000'000, 9'000'000, 31'250'000}` through separate runtime and Game View `UIFixedTickClock` instances and require identical emitted values `{tickIndex 1,2,3; deltaSecondsRaw 1}` with the same carry. Encode/decode that exact vector through the canonical replay fixture and require byte/value equality. Add a frame with invalid `{tickIndex=0}`, duplicate/decreasing index, or delta outside `[1,64]`; require no scroll step, normal ordered-event audit preservation, and one `LayoutInvalid`.
 
@@ -1140,7 +1362,7 @@ a stale snapshot` guards it.
 
   Expected: compilation fails because the frame facade and world-aware render path are absent.
 
-- [ ] **Step 3: Define the production facade and delete generation-less overloads.**
+- [x] **Step 3: Define the production facade and delete generation-less overloads.**
 
   ```cpp
   class UISystem {
@@ -1163,7 +1385,7 @@ a stale snapshot` guards it.
   facade constructs/caches another service. Update tests through fixtures
   rather than keeping an identity-less compatibility path.
 
-- [ ] **Step 3b: Define the one production fixed-tick clock.**
+- [x] **Step 3b: Define the one production fixed-tick clock.**
 
   ```cpp
   class UIFixedTickClock {
@@ -1180,27 +1402,27 @@ a stale snapshot` guards it.
 
   Use checked integer addition only. Emit one `deltaSeconds=Fixed26_6::FromRaw(1)` per complete 1/64-second interval, keep the remainder, and check `nextTickIndex_` before increment so it never wraps. Runtime and `GameViewWindow` each own this same class and receive the same host monotonic elapsed-nanosecond sample; neither uses `float dt`/ImGui delta. Canonical replay bypasses the clock and supplies the recorded exact values to `UIFrameInput::uiTicks`.
 
-- [ ] **Step 4a: Seed projection state from snapshot-N and batch-start state.**
+- [x] **Step 4a: Seed projection state from snapshot-N and batch-start state.**
 
   Build snapshot N, then require nonzero `UIFrameInput::windowId == snapshotN->surfaceWindowId`; a mismatch fails the complete surface frame before projection. Create `UIPlanningState` from the revalidated focus/capture/hover identities plus `nativeWindowFocusedAtBatchStart`, `pointerAtBatchStart`, and `pointerAtBatchStartValid` mapped from the same take-once host batch and frozen surface-coordinate mapping. An invalid start point seeds no hover/capture and is never treated as logical zero. Add three first-scroll rows: a valid start point selects its frozen scroll chain; an invalid start is targetless; and a valid pointer motion before scroll replaces the seed and selects the new route. The state stores identities only and records the same surface window/world pair. Never seed from post-poll `Input` state; each matching `WindowFocus`/pointer event advances the projection sequentially from this start value.
 
-- [ ] **Step 4b: Validate the complete batch before dispatch.**
+- [x] **Step 4b: Validate the complete batch before dispatch.**
 
   During the one projection pass, require each native `sequence` to be nonzero, greater than the preceding entry, and greater than `lastCompletedNativeSequenceBySurface_[{input.windowId,world.Generation()}]`. If any check fails, discard the stored plans and fail the whole batch with `ReferenceInvalid` before dispatch. Advance that surface-owned scalar only after the batch passes this validation; foreign-window entries still advance the batch's one end sequence because they remain audited in the same vector. A detached surface uses its own scalar, and `OnWorldReleased` erases all keys for that world. This bounded ledger complements Task 13.2's host take-once API and prevents replay even if a caller retained a copy.
 
-- [ ] **Step 4b2: Validate the complete tick batch independently.**
+- [x] **Step 4b2: Validate the complete tick batch independently.**
 
   Require every tick index to be nonzero/strictly increasing past `lastCompletedTickBySurface_[{input.windowId,world.Generation()}]` and each raw delta in `[1,64]`. A bad tick batch executes no tick but does not discard valid native events; record one `LayoutInvalid`. A good batch advances only that bounded surface-owned scalar and is consumed once after event dispatch and before snapshot publication, calling `scrollSystem_.AdvanceTick` for each exact value. `OnWorldReleased` erases its tick keys. Task 14 adds `textInputSystem_.AdvanceTick` in the same tick loop; no subsystem receives the tick vector.
 
-- [ ] **Step 4c: Preplan the complete batch with sequential policy projection.**
+- [x] **Step 4c: Preplan the complete batch with sequential policy projection.**
 
   Call `PlanNext(N,input.windowId,event,planningState)` followed by mutable `focusSystem_.ProjectEvent(N,plan,planningState)` in native order and store every result before invoking any callback. The focus projector writes the exact snapshot-N navigation destination into the plan before updating `planningState`; the handler later commits only that frozen destination. Foreign-window plans stay targetless and cannot update projection. Matching pointer capture/focus/navigation transitions update only `planningState`; text/edit target identity comes from `ownerAtIngest` and does not alter or consult projected focus. Canonical replay may additionally provide nonzero `traceOrdinal`; planning stores no pointer and never observes callback mutations.
 
-- [ ] **Step 5a: Define exact accumulator merge rules.**
+- [x] **Step 5a: Define exact accumulator merge rules.**
 
   `UIEventDispatchAccumulator` is seeded from one `PlannedUIEvent` and its event-kind primary-target rule. `Merge` requires the same sequence, validates `resolvedStageTarget` against `TargetFor(stage,stageTargetOrdinal)`, ORs action masks/dirty/consumed/delivered fields, and stores the latest nonempty `resultingFocus` without making focus primary. A stage mismatch is a debug assertion plus `ReferenceInvalid`; it is never substituted. The first consumed valid scroll result sets the initially empty scroll primary. `Finish` may be called once and returns exactly one record.
 
-- [ ] **Step 5b: Dispatch each plan through one-event handlers and one accumulator.**
+- [x] **Step 5b: Dispatch each plan through one-event handlers and one accumulator.**
 
   ```cpp
   for (const PlannedUIEvent& planned : plannedEvents) {
@@ -1219,17 +1441,17 @@ a stale snapshot` guards it.
 
   `UISystem::ProcessFrame` is the only function that owns vector traversal: one projection pass over `orderedEvents`, followed by one dispatch pass over the resulting plans. No subsystem receives either vector. Even ignored/stale events append one record with their original sequence.
 
-- [ ] **Step 6: Publish at most one N+1 without retargeting.**
+- [x] **Step 6: Publish at most one N+1 without retargeting.**
 
   Accumulate every layout/visibility invalidation from all event handlers and deterministic ticks before publication; multiple requests coalesce into one dirty set with no diagnostic. After both loops finish, build and atomically publish at most one render snapshot N+1 from the final pre-publication state. Only an invalidation whose generation is acquired after that N+1 publication remains dirty for the next frame and reports one rate-limited `ReflowDeferred`. Return N for both fields when no pre-publication geometry/visibility changed.
 
-- [ ] **Step 7a: Extend the existing world-bearing output API.** Task 10.2
+- [x] **Step 7a: Extend the existing world-bearing output API.** Task 10.2
   already changed `GameOutputRenderer::Render`/`RenderLogical` and editor
   windows to take a real `World&`. Add the final UI snapshot as an explicit
   render input, use `world.Objects()` only for camera/world traversal, and
   never rebuild UI internally or restore an object-vector overload.
 
-- [ ] **Step 7b: Make Game View and standalone runtime retain the frame result.**
+- [x] **Step 7b: Make Game View and standalone runtime retain the frame result.**
 
   Bind Game View to `World&`. Both modes advance `UIFixedTickClock` from the same host monotonic elapsed-nanosecond sample, assign the returned values to `UIFrameInput::uiTicks`, call `ProcessFrame(world,input,textRenderer.LayoutService(),sink)` before script `Update`, retain `UIFrameResult::renderSnapshot`, render cameras, then call the sink-bearing `CollectRender` on that exact snapshot. Canonical replay assigns decoded ticks directly and executes the identical `ProcessFrame` path.
 
@@ -1255,6 +1477,561 @@ a stale snapshot` guards it.
   git commit -m "feat: process UI events through one frozen frame"
   ```
 
+#### Implementation record — Task 12.3 (2026-10-19)
+
+Landed as twelve commits on `claude/brave-carson-cv9y49` instead of Step 9's single commit (one
+commit per step, plus three fix commits after independent reviews). The step numbers below are the
+execution plan's (Step 1 ingest … Step 8 legacy deletion), not this task's checkbox numbers.
+
+| Commit | Content |
+|---|---|
+| `e93c2a8` | Step 1: `NativeInputEvent` values, process-global sequence allocator, `EngineHost::TakeNativeInputBatch`, per-window batch-start seeds, SDL → value translation (new `src/Platform/NativeInputEvent.{h,cpp}`) |
+| `715ecbb` | Step 2: `UISurfaceCoordinateMapping` (`WindowPixelToCanvas`, `MakeEmbeddedSurfaceMapping`, `MakeStandaloneSurfaceMapping`, `MapNativeInputBatch`) |
+| `b2e829e` | Step 3: `UIFixedTickClock` and `Time::GetElapsedNanoseconds` |
+| `acb1b05` | fix after the Steps 1–3 review: seed left invalid when the density lookup fails, first `Time::Update` records 0, unusable pixels-per-point rejected once, 16-tick cap (Q5), comments and host-test assertions |
+| `520a711` | Step 4: `UISystem::ProcessFrame` (the sole loop), `ClearClickedThisFrame`, router planning-state surface check, primary-button-only pointer buttons, `tests/test_ui_frame.cpp` |
+| `a36ad58` | Step 5: render only from the retained snapshot — `UISystem::CollectRender(snapshot, transform, …)`, `GameOutputRequest::uiSnapshot`, `UiLogicalViewport`, Scene View snapshot drawing and picking (`UISystem::PickObject`), `UIButton::ColorFor`, collector wiring |
+| `43debe8` | fix after the Steps 4–5 review: world-replaced test asserts its guard, freeze test observer, redundant ledger erase removed, Scene View comment |
+| `c289455` | Step 6: Game View on `ProcessFrame` (batch hand-over from `main`, embedded mapping, tick clock, unfocused-panel drop, native focus loss order, surface departure, scrollbar clip, snapshot releaser) |
+| `981243f` | Step 7: standalone runtime on `ProcessFrame` (standalone mapping, tick clock, smoke click synthesis, loop-local snapshot) |
+| `419c14e` | fix after the Steps 6–7 review: Game View focusing press delivered (Q6), departure from a replaced surface |
+| `ee0c8da` | Step 8: legacy path deleted, `Build` reads the snapshot's own surface |
+| (this commit) | this record and `docs/now_going.md` |
+
+**User decisions (2026-10-18).** The decisions file numbers them Q1–Q6; the plan's own open questions
+(plan Q1–Q5) are folded into these.
+- **Q1 — host ingest: land the non-text subset of 13.2's ingest in 12.3**, with exactly 13.1/13.2's
+  names and fields: ordered `NativeInputEvent` values in the 13.1 Step 4b shape minus `text` and
+  `textInputOwnerTransition`, the process-global sequence allocator, `EngineHost::TakeNativeInputBatch`,
+  the surface seed `NativeSurfaceBatchStart`, and `UISurfaceCoordinateMapping::WindowPixelToCanvas`. Text
+  stamping, the IME arbiter, the two-argument observer and sink diagnostics stay in 13.2. Recorded under
+  13.1 and 13.2 "Inherited from 12.3".
+- **Q2 — right/middle click (R10): primary (left) only.** A non-left `PointerButton` is projected like
+  `PointerMotion` (pointer + hover) with no press, capture, click or focus. R10 moves out of 13.2.
+- **Q3 — Scene View picking is snapshot-based.** `HandlePick` reuses the snapshot `DrawUI` built,
+  picks the topmost hit record (reverse draw order, point inside rect ∩ `logicalClip`) and returns its
+  object. The legacy float `UISystem::HitTest` is gone.
+- **Q4 (all recommended).** (a) The batch-start pointer seed is the authority's shape: int32 window
+  physical pixels, `floor(point × SDL_GetWindowPixelDensity)`, checked, else invalid. (b) `UIButton::CurrentColor()`
+  stays public, re-implemented as `ColorFor(ButtonStateAnySurface(...))`. (c) The design's one-frame
+  UI latency for script `Update` mutations is accepted; `ReflowDeferred` is reported only for an
+  invalidation acquired after N+1 publication (the test observer window), and production never reaches
+  it. (d) A gamepad event has no SDL window; the host stamps it with `SDL_GetKeyboardFocus()`'s window id
+  at dequeue time, 0 (no focus window) is foreign and ignored; there is no mapper special case.
+- **Q5 — `UIFixedTickClock` is capped at 16 ticks (0.25 s) per `AdvanceElapsedNanoseconds` call.**
+  Implemented inside the clock (pure function of its inputs, so both owners stay identical). Time beyond 16
+  complete steps is discarded and the carry becomes `total % Step`; no diagnostic (stalls are normal).
+  1 s → 16 ticks with carry 0. Canonical replay bypasses the clock. **A deviation from the authority
+  (04 Step 3b has no cap), approved by the user.**
+- **Q6 — the Game View focusing press is delivered to the UI (legacy feel).** When the panel was not
+  input-focused and ImGui reported the image hovered on the previous frame, the first `PointerButton`
+  (control Left, active, `windowId` == the native window, valid logical point inside the clipped image) and
+  everything after it in the batch are delivered: events before it are erased, the real seeds are kept, the
+  panel takes input focus (`Input::DiscardPendingScroll`) and `ProcessFrame` runs. If ImGui does not confirm
+  focus the same frame, `OnGUI`'s existing `inputFocused_ && !IsWindowFocused` path calls `LoseInputFocus`
+  → `DepartUIPointer`, which clears the capture so a release in a later batch does not click; a press and
+  release in the same batch are dispatched before ImGui's verdict, so that click is delivered (accepted as part
+  of Q6's legacy feel). `imageHovered_` is reset at the top of every `OnGUI`, so a closed or hidden panel never
+  selects a focusing press from a stale hover. Erasing the events before the focusing press also drops a
+  `WindowFocus(true)` earlier in the same batch; harmless today because nothing reads
+  `projected.nativeWindowFocused`. `imageHovered_` is stored after
+  `ImGui::Image`. Scripts still receive no input in that frame (they start the next one). The suffix
+  selection is the pure `KeepFocusingPressSuffix`.
+
+**What the code does now.**
+- *Frame order.* Host `PollEvents` appends `NativeInputEvent` values (one process-global sequence each) and
+  per-window seeds → the frame owner takes the batch exactly once per loop iteration (even with no UI world) →
+  `MapNativeInputBatch` → `UIFixedTickClock` → `UISystem::ProcessFrame` → script `Update` → render from the
+  retained N+1. `ProcessFrame`: dependency and `windowId != 0` guards; build N and guard its surface/world;
+  `Revalidate`; `ClearClickedThisFrame` and seed `UIPlanningState` from the surface table and the host seed
+  (every frame, so the router's/planner's hover divergence cannot persist); validate the whole batch's
+  sequences against the per-surface ledger (`0`, repeated, decreasing or already-processed → reject the whole
+  batch, one `ReferenceInvalid`); plan every event against N (`PlanNext` + `ProjectEvent`); dispatch each plan
+  through router → focus → scroll in one `UIEventDispatchAccumulator`, with `Revalidate` after each; validate
+  and consume the tick batch once; build N+1 once (the cache returns the identical pointer when nothing
+  changed) and never again. The std::vector of plans is a local of `ProcessFrame` only.
+- *Ingest.* `PollEvents` copies SDL fields into values: key modifiers from the event, the wheel flip applied
+  exactly once, gamepad events filtered to the opened pad and stamped with the keyboard-focus window.
+  Non-UI SDL events consume a sequence number but are not appended. A second poll while a batch is untaken
+  does not poll (one `Log::Warn`); sequence exhaustion reports once (`Log::Error`), processes one event per
+  poll and appends nothing.
+- *Mapping.* Game View and runtime share one pixels-per-point value, the SDL pixel density, for the host
+  seed, the layout and the mapping (fallback per `ResolveWindowPixelsPerPoint`: density first, then
+  pixel/logical per axis). Seeds are already physical pixels and are never multiplied again; event points are
+  multiplied exactly once. Letterbox bars, the half-open edge, crop and the panel's visible region (including
+  the part hidden under the Game View scrollbar) give `nullopt` → pointer departure.
+- *Render.* UI is drawn only from a published snapshot (`GameOutputRequest::uiSnapshot`, non-owning;
+  `GameOutputRenderer::UiLogicalViewport` is the one definition of the snapshot's logical viewport). Edit mode
+  and unfocused play frames build a render-only snapshot with `BuildLayout`. `UIRenderCollector` finally has a
+  production owner and its `OnWorldReleased` is wired.
+- *Colour.* `UILayoutSystem::Build` reads `ButtonState({surfaceWindowId, world.Generation()}, …)`: only the
+  snapshot's own surface colours the button. `UIButton::IsHovered/IsPressed/WasClickedThisFrame/CurrentColor`
+  keep the any-surface OR (Q4b).
+- *Deleted (Step 8).* `UISystem::ProcessInput`, `UIPointerState`, `UISystem::{capturedOwner_, capturedObjectId_,
+  ResetPointerCapture}`, `UIButton::ApplyPointerState`, `kLegacyPointerSurfaceWindow`, the legacy immediate
+  `CollectRender(World&, …)` and `HitTest` (Step 5), and every caller in `GameViewWindow`, `runtime_main.cpp`
+  and `SceneViewWindow`. The table now has two writers: the router and `UIFocusSystem`.
+
+**Deviations from the plan text, with reviewer rulings.** The plan's reconciliation table R1–R18 (as
+amended by the plan review) is the baseline; items marked * were decided by the user above.
+- **R1/R3** the real accumulator API (sink-bearing constructor, status-returning non-fatal `Merge`) and
+  `Revalidate(World&, const UISnapshot&, TextDiagnosticSink&)`; no assertions. **R2** the plan vector is a local of
+  `ProcessFrame`; the Final Verification `rg` line is amended below. **R4*** → Q1. **R5*** → Q3, plus the three
+  extra files (`SceneViewWindow.*`, `UIRenderCollector.*`). **R6** there is no hit-test counter: the N/N+1 freeze is
+  observed through behaviour (a callback publishes N+1 mid-batch and the tests tell N from N+1 by which button
+  receives the next press; a callback that removes its target; coalescing of several geometry mutations into
+  one N+1 build, with "build after every dispatch" and "plan lazily against the latest snapshot" as mutants).
+  **R7** the reachable rejection is `windowId == 0`. **R8** an empty tick vector is "no time elapsed"; only a
+  non-empty invalid batch reports. **R9** the observer is `SetUIFramePublicationObserverForTest`;
+  setter-only mutations after publication are **not** silently deferred (every setter advances `SemanticDirty`
+  through `UIComponent::Invalidate`), so `ReflowDeferred` is reported for any invalidation acquired after N+1
+  publication; production never reaches it because nothing runs between the N+1 build and the return (Q4c).
+  **R10 (plan numbering; not the 12.1-record R10 of Q2)** the router reads `UIPlanningState::{surfaceWindowId, surfaceWorldGeneration}` and plans nothing for
+  another surface (closes the 12.1 carry-forward). **R11** hover is reconciled by seeding the planning state from
+  the table every frame; the projection inside a batch is scratch. **R12** `ClearClickedThisFrame`: a click set
+  in frame F is readable in F and cleared by F+1's `ProcessFrame` without advancing a generation. **R13** Game
+  View was already bound to `World&` (Task 10.2); no work. **R14**
+  `GameOutputRequest::uiSnapshot`. **R15** closed (below). **R16** `TextRenderer.h` needed no change. **R17** the
+  tick example is `{}`, `{1}`, `{2,3}` (concatenation `{1,2,3}`). **R18*** → Q4a.
+- **Plan-review amendments** applied: the host loops take (and, until Steps 6/7, discard) the batch right after
+  `PollEvents` so Step 1 cannot freeze the editor/runtime (host tests updated); `NativeInputEvent` in the 13.1
+  shape; gamepad filtering by the opened pad inside the existing switch; production mapping factored into pure,
+  tested functions with exact expected raw values; the tick sample is one per-loop `Time::GetElapsedNanoseconds`
+  (0 on the first frame); the snapshot releaser only drops ownership; the colour switch moved to Step 8;
+  `CurrentColor` kept; Game View native focus loss keeps `LoseInputFocus`'s `DiscardPendingScroll/ReleaseAll`
+  and runs after `ProcessFrame`; `ProcessFrame` needs only `inputVisualStates_`; `traceOrdinal` is canonical-replay
+  only and 0 in production (the `UIInputEvent.h` comment says so).
+- **Steps 1–3 review: APPROVE.** Deviations (a)–(e) and (g) accepted; (f) (no tick cap) resolved by Q5. Fixed
+  in `acb1b05`: seed must not become a valid `(0,0)` when `SDL_GetWindowPixelDensity` fails (valid only for a
+  finite positive density); the first `Time::Update` after `Init` records 0 instead of time since `Init`;
+  `MapNativeInputBatch` requires both pixels-per-point values finite and positive, else one `LayoutInvalid`
+  with every pointer invalid; the 16-tick cap; the host test asserts that a TEXT_INPUT event consumes a
+  sequence; comment fixes. Also added beyond the plan: `ClipVisibleWindowPixels` (the visible-region clip),
+  and `NativeTranslateContext{gamepadInstanceId, gamepadWindowId}` for `TranslateNativeInputEvent`.
+- **Steps 4–5 review: APPROVE, minor changes.** Of ten implementer deviations: 1, 2 (the plan's count was
+  wrong), 4 (the "no layout dependencies" guard in `ProcessFrame` is untested — the singleton has no seam
+  to uninstall its dependencies — recorded), 6, 7, 8, 9, 10 (Game View and Scene View in one OS window share
+  the surface key `{windowId, gen}`, so the full-snapshot slot alternates every frame — performance only,
+  recorded for subplan 07) accepted (7 and 8 subject to the review's window-0 guard and freeze-test items, both done
+  below). **3** — a callback that replaces the world
+  mid-batch: the remaining plans are audited but not delivered, the ledgers of the retired generation are
+  released, one `ReferenceInvalid` is reported from `ui.frame` and none from `ui.input` — accepted as internal
+  fail-closed robustness (no user approval needed; one-line FYI to the user). **5** — the visible draw (and pick)
+  order changed in Step 5: the legacy path drew by `{canvas order, component sorting order}`; the snapshot orders by
+  canvas sort → sibling path → component sort. Between Step 5 and Steps 6/7 the legacy `ProcessInput` still
+  prioritised by `sortingOrder` (`IsHigher`) while drawing followed the hierarchy, so a mismatch existed in those
+  intermediate commits only. Fixed in `43debe8`: the world-replaced test asserts its guard (guard off → `ui.frame`
+  0 and `ui.input` 2; on → 1 and 0), the freeze test installs a counting observer so its `ReflowDeferred == 0` can
+  fail, the redundant ledger erase is gone, and the Scene View colour comment is corrected.
+- **Steps 6–7 review: APPROVE.** Deviations 1–6 accepted, 7 → Q6: the departure uses the last processed surface
+  name (`uiSurfaceWindow_`, `uiSurfaceWorldGeneration_`) and never reads a possibly destroyed `world_`; the
+  destructor and the shutdown releaser (`ReleaseRetainedUISnapshots`) drop ownership only; `lastFrameResult_` and
+  `tickSampleValid_` were not added and the tick clock is monotonic and never reset (the ledgers reject an index
+  `<=` the last, and a new world's key starts at 0); the clock advances only on frames that call `ProcessFrame`, so
+  idle/paused time is dropped; the runtime snapshot is loop-local (the plan's runtime releaser and amendment 8's
+  `lastFrameResult_` are superseded); smoke mode ignores the host batch and synthesizes primary press/release at
+  the centre of the target's hit record (no seed; `nativeWindowFocusedAtBatchStart = false`); pixels-per-point
+  resolves density first, then pixel/logical per axis. Fixed in `419c14e`: Q6, and a departure from the previous
+  surface when the processed surface changes while the world stays (docked ↔ detached viewport) or the world
+  changes — decided by the pure `PointerDepartureNeededOnSurfaceChange`.
+- **Q5 and Q6 are approved deviations from the authority** (no tick cap; the focusing press is delivered).
+
+**Closed obligations.**
+- *`DecodeUtf8` (inherited from subplan 01).* The legacy immediate `CollectRender` was the per-frame
+  `textRenderer.Layout` caller. It is deleted; the layout cache is consulted before decoding and `molga::DecodeUtf8`
+  has no production caller (`rg DecodeUtf8 src` finds `Utf8.{h,cpp}` and two comments). The lazy-diagnostic
+  change is therefore not needed and not made.
+- *Subplan 03 carry-forwards.* `UIRenderCollector` has its owner (`UISystem`) and its `OnWorldReleased` is wired;
+  `SceneViewWindow` draws from `BuildLayout` snapshots; the engine-shutdown releaser is registered once (no second
+  `EngineShutdown`, source-audit counts unchanged).
+- *12.2 carry-forwards.* Planning state seeded from the table; hover reconciliation; `Revalidate` at frame start and
+  after every callback; `ClearClickedThisFrame`; exact-surface colour; legacy surface key,
+  `UIButton::ApplyPointerState` and `UISystem::{capturedOwner_, capturedObjectId_, ResetPointerCapture}` deleted;
+  12.1 R11 (`UIPlanningState` surface fields) read by the router; R10 (primary-only) landed here.
+- *Still open from 12.2 (the authority is silent; no owner is assigned here):* automatic navigation may pick a
+  clipped or masked-out record (empty `logicalClip`); `Revalidate` keeps a focus whose record N no longer
+  publishes; dead identities of non-button components stay until `Revalidate` or world release.
+
+**Verification (Linux GCC 13, 2026-10-19; macOS not run).**
+Environment: Linux, GCC 13, Debug (`build/debug`, Ninja) and ASan (`build/asan`); no display and no GPU
+(`Failed to initialize SDL3: No available video device`). Results are from this final pass at `ee0c8da` (no source
+change after it); results of the earlier steps are in the commit messages and reviews.
+
+| Check | Observed |
+|---|---|
+| `cmake --build --preset debug -j4` | whole tree builds, 0 errors (after the final state; the tree was rebuilt after every mutation run) |
+| Focused: `ctest --test-dir build/debug -R '^(test_ui_frame\|test_ui_input\|test_ui_focus\|test_ui\|test_ui_layout\|test_ui_components\|test_game_view\|test_scene_runtime\|runtime_smoke)$'` | all passed; case counts now `test_ui_frame` 22 (new in 12.3), `test_ui_input` 76 (was 75), `test_ui_focus` 17, `test_ui` 24 (was 30: seven legacy `ProcessInput` cases deleted, the "UI hit testing" and collector cases rewritten/added), `test_game_view` 31 (was 13), `test_platform_sdl` 11 (was 4), `test_ui_layout` 46, `test_ui_components` 41 (was 40), `test_scene_runtime` 16 |
+| `build/debug/tests/test_platform_sdl --test-case="native translation*,the native sequence allocator*"` | 3 cases, 104 assertions passed (no display needed) |
+| `test_rendering_sdlgpu -tc="the production entry points keep one shutdown order and one collection"` | 1 case, 24 assertions passed (the source audit of `src/main.cpp` and `src/runtime_main.cpp`: counts unchanged) |
+| `ctest --test-dir build/debug -L unit -LE "smoke\|pixel\|e2e"` | 102 tests, **99 passed, 3 failed**, 473.7 s: `test_ui_render_clip` and `test_gpu_retirement` (no video device) and `test_text` (`test_text.cpp:1312`, "an authored family wins over a legacy single-face pick": pre-existing since `c72ac61`, environment-dependent — it passed in one earlier run of this task and failed in the others) |
+| `ctest --preset debug` (111 registered tests, 60 s preset timeout) | **103 passed, 8 failed**, 950.5 s; no test reported a timeout (`test_ui_scroll` has `TIMEOUT 600` and passed). Failures: `test_ui_render_clip`, `test_gpu_retirement`, `test_rendering_sdlgpu`, `test_imgui_sdlgpu`, `test_platform_sdl`, `test_gpu_sdl` (all need a video device/GPU; `test_platform_sdl`, `test_imgui_sdlgpu`, `test_gpu_sdl` print `Failed to initialize SDL3: No available video device`), `test_text` (as above), and `smoke_end_to_end` (the editor's `--smoke-build` exits 3 with "audio decoder rejected file" for the fixture's `music_intro.mp3`/`music_loop.mp3` — Linux-only observation, not compared against a pre-12.3 baseline; the environmental/pre-existing attribution was unproven. The 2026-10-25 follow-up below establishes a separate macOS UI regression after successful audio import) |
+| ASan (`build/asan`, `ASAN_OPTIONS=new_delete_type_mismatch=0`): `test_ui_frame`, `test_ui_input`, `test_ui_focus`, `test_ui`, `test_ui_scroll`, `test_game_view` | 6/6 passed (`test_ui_scroll` 97.8 s) after Step 8 |
+| `rg` source checks after Step 8 | `rg -n 'ProcessInput\(\|ResetPointerCapture\|ApplyPointerState\|kLegacyPointerSurfaceWindow\|UIPointerState' src tests` and the same for `capturedOwner_\|capturedObjectId_`: no matches. `rg -n 'Drain(Text\|NativeText)\|PendingTextEvents' src`: none. `rg -n 'vector<.*PlannedUIEvent' src/UI src/Platform src/Core`: only `src/UI/UISystem.cpp:244`. `rg -n 'DecodeUtf8' src`: `Utf8.{h,cpp}` and two comments (`Utf8.h`, `Text/UnicodeTextBuffer.h`). `rg -n 'UISystem::Get\(\)\.CollectRender\(' src`: `GameOutputRenderer.cpp:159` and `SceneViewWindow.cpp:793`, both with a snapshot first argument. `rg -n 'orderedEvents' src/UI`: `UIInputEvent.h` (field and comment), `UISystem.cpp` (the sequence check and plan pass), and `UISurfaceCoordinateMapping.cpp` (the batch mapping builds the vector; `DropUnfocusedPanelInput` and `KeepFocusingPressSuffix` clear/trim it) — the plan's "only `UIInputEvent.h` and `UISystem.cpp`" expectation predates the mapping/Q6 helpers |
+
+**Not run here / macOS-only (compiled where noted, never executed):** `EngineHost::PollEvents` and
+`TakeNativeInputBatch` with real SDL events (`test_platform_sdl` host cases incl. "EngineHost hands a native batch
+over exactly once", `SeedPointerFromWindowPoint` host-level, sequence-exhaustion host case); the edited host tests
+(`test_platform_sdl`, `test_imgui_sdlgpu`); `test_rendering_sdlgpu` UI-only pixel case (red `UIImage` through
+`GameOutputRenderer` with `uiSnapshot`); `test_ui_render_clip`; `test_gpu_retirement`; visible Game View and
+Scene View UI rendering from snapshots (embedded and detached viewport, Fit/100 %, letterbox); Game View play
+click/hover/scroll/keyboard navigation docked and detached; the focus-loss order; the scrollbar clip; the Q6
+focusing click; the detached-surface departure (only its pure decision helper is tested here); `editor_smoke`,
+`build_smoke`, `smoke_end_to_end`; standalone runtime pointer, wheel, gamepad and keyboard interaction; UBSan;
+Release; ASan for non-UI targets.
+
+**Mutation evidence.** This pass (checksummed backups, each restored and checked, whole tree rebuilt afterwards):
+`KeepFocusingPressSuffix` — drop the `active` check, drop the Left check, drop the window check, drop the
+valid-point check, erase one event too many, erase nothing, clear the seeds on success, skip the fallback drop —
+and `PointerDepartureNeededOnSurfaceChange` — always false, ignore the generation, ignore the window: each turned
+a named `test_game_view` case red (11 mutants). `Build` reading `ButtonStateAnySurface`, `Build` reading
+`window + 1`, and the router writing `window + 1`: each turned both colour cases in `test_ui_frame` red (3
+mutants). Earlier passes (not re-run for this record, as reported by their implementers/reviewers): the
+world-replaced guard off (`ui.frame` 0 / `ui.input` 2), the freeze-test clock compared before dispatch,
+sequence ledger removed, `ClearClickedThisFrame` removed, after-callback `Revalidate` removed, table seed removed,
+N+1 replaced by N, `ReflowDeferred` report removed, wheel flip applied twice, mapping clamping instead of
+`nullopt`, tick batch validated per element, "build after every dispatch" and "plan lazily against the latest
+snapshot".
+
+**Carried forward, each with an owner.**
+- **Task 13.1 / 13.2.** The "Inherited from Task 12.3" blocks under those tasks.
+- **Task 13.2 / 14.3.** Gate pointer kinds on the ImGui *image* being hovered: an ImGui popup or menu over the
+  Game View image is not treated as covering it (pre-existing; the frame uses `imageHovered_` only for the Q6 focus
+  decision). The Game View mapping uses the previous frame's `framebufferScale`, child clip and image origin, so a
+  DPI change gives a one-frame mismatch. Smoke-mode synthetic input carries no seed and
+  `nativeWindowFocusedAtBatchStart = false`: 13.2/14.x must set that deliberately.
+- **Task 14.1.** The text handler is inserted before the per-event `Revalidate` in `ProcessFrame`; a tick-loop call
+  for text editing joins `UIScrollSystem::AdvanceTick`.
+- **Subplan 07 (performance/qualification).** Two surfaces on one world alternate the single full-snapshot slot
+  every frame (Game View + Scene View in different viewport windows); a Scene View docked in the *same* OS window as
+  the Game View shares its surface key and therefore shows the Game View's hover/pressed colours; script `Update`
+  mutations show one frame later (Q4c); production never reaches `ReflowDeferred`; the 16-tick cap (Q5); the
+  untested "no layout dependencies" guard in `ProcessFrame`; macOS runs of every item above; the macOS decision on
+  `test_text` (pre-existing failure, see Verification above).
+- **Unassigned (authority silent):** see "Still open from 12.2" above.
+
+**Checkbox note.** Steps 1–1c are ticked because their cases exist and pass in the forms listed in the
+deviations (the red state was not observed separately: tests and code landed together per commit). Step 2 (the
+facade red gate) was not run as written, so it stays unticked. Step 8 stays unticked: `ctest --preset debug` does
+not report "all tests pass" in this environment (the three unit-suite failures in the Verification table above, plus GPU/display tests
+that cannot run). Step 9 stays unticked: the work landed as the commits above, not as the plan's single commit.
+
+#### Task 12.3 follow-up — smoke fixture canvas-root occlusion (2026-10-25)
+
+> **Implementation record — Opus implementation review approved (2026-10-25).** Opus approved the plan
+> with A1–A5 amendments and accepted the implementation without change requests. Astra completed F1–F5;
+> fix commit `fbfe841` on `brave-carson-cv9y49` follows `d8551ad`. No production source changed.
+> `system_manage` is fast-forwarded to this branch with the fix and documentation record; push waits for
+> user confirmation. Milestone 13 has not started.
+
+**Implemented / deviations.** Changed `tests/smoke/create_fixture.cmake` (five explicit canvas parents,
+unchanged control IDs/rects/scripts and external parent for the one-object badge prefab),
+`tests/smoke/run_end_to_end.cmake` (one ID-based hierarchy helper, badge-instance guard, counts 6/4/6), and
+`tests/test_ui_frame.cpp` (one new case with root/child subcases, exact rects, direct click helper and real
+`ProcessFrame`). Updated this record and `docs/now_going.md`. The test sketch compiled without API changes;
+the implementation adds the planned raw-rect assertions and Korean comments. No behavioral deviation,
+new CTest target, dependency change, sanitizer suppression, or weakened existing smoke predicate.
+
+**Observed red → green and mutation evidence (macOS arm64, 2026-10-25).**
+- F1: Debug build exit 0; isolated smoke ctest exit **8**, runtime **4**, **21.42 s**.
+- F2/F3: Debug build and `test_ui_frame` exit 0; fixed smoke exit **0**, **19.93 s**.
+- A1 fixture mutation: temporarily set TitleButton 1001 parentId to -1. The packaged hierarchy assertion
+  failed with `packaged_main_scene UI object 1001: expected parent 1101, got -1`; ctest exit **8**, **9.80 s**.
+- A1 unit mutation: temporarily pass null parents for both child controls. Build exit 0; the selected new
+  case exited **1**, with `REQUIRE(n->hitTargets.size() == 2)` reporting **0 == 2** in the child subcase.
+- Restored both mutations, rebuilt (exit 0), then reran smoke + `test_ui_frame`: **2/2**, exit **0**, **26.01 s**
+  (smoke 19.79 s, unit 6.22 s). The subsequent matrix used only the restored tree.
+- Focused ten-test gate: **10/10**, exit **0**, **66.30 s**. Separate Release smoke: **1/1**, exit **0**, **13.01 s**.
+
+**Completed full post-fix matrix.** Each preset ran configure, whole-tree `-j 10` build and full ctest with
+`--output-on-failure`; every command exited **0**. No exclusions. Durations below distinguish ctest's own
+elapsed report from the script's integer `date +%s` delta (the clocks differ slightly).
+
+| Preset | Configure / build seconds | Tests | CTest elapsed seconds | Script test seconds |
+|---|---:|---:|---:|---:|
+| Debug | 5 / 12 | **111/111** | 950.13 | 951 |
+| Release | 5 / 79 | **111/111** | 527.74 | 527 |
+| ASan | 6 / 96 | **111/111** | 1126.45 | 1127 |
+| UBSan | 5 / 77 | **111/111** | 1751.97 | 1748 |
+
+No fixed-run log contains `AddressSanitizer`, `LeakSanitizer`, or UBSan `runtime error:` reports.
+All original downstream smoke gates pass, including scripts, two UI scene transitions, both saves,
+physics/audio and GPU validation. **Correction:** blaming this smoke regression on an MP3 decoder/environment
+was wrong. The proven macOS cause is canvas-root occlusion introduced by `981243f`; a fixture-only hierarchy
+fix restores all four suites. The earlier Linux decoder rejection is retained below as that host's observed
+first blocker, not falsely rewritten as a macOS observation or evidence that the UI regression was pre-existing.
+
+**Goal:** Restore the packaged smoke's four real UI actions without changing snapshot layout or routing.
+**Architecture:** Canvas roots own viewport geometry; authored-size visual/action objects are their children.
+The same `SmokeClickPointForObject` → synthetic primary events → `ProcessFrame` path remains the only smoke
+input path. Keep the prefab/font packaging proof, script ownership, scene transitions, physics and rendering checks.
+**Tech Stack:** C++17/doctest, CMake smoke fixtures, SDL_GPU Metal on macOS arm64.
+
+**Observed regression / correction to the Linux record.** macOS verification at `d8551ad` ran
+`cmake --preset <preset>`, `cmake --build --preset <preset> -j 10`, then
+`ctest --preset <preset> --output-on-failure`. All configure/build commands exited 0; each ctest exited 8:
+
+| Preset | Configure / build seconds | Tests | Suite seconds | Only failure (seconds) |
+|---|---:|---:|---:|---|
+| Debug | 5 / 74 | 110/111 | 979.74 | `smoke_end_to_end` (21.02) |
+| Release | 4 / 124 | 110/111 | 573.18 | `smoke_end_to_end` (12.28) |
+| ASan | 5 / 102 | 110/111 | 1095.90 | `smoke_end_to_end` (25.12) |
+| UBSan | 4 / 115 | 110/111 | 1720.22 | `smoke_end_to_end` (34.20) |
+
+No `ASAN_OPTIONS=new_delete_type_mismatch=0` workaround was needed on this Mac. `test_text` and all six
+GPU/display tests passed in every preset. No preset exclusions were added. An isolated Debug rerun
+(`ctest --preset debug -R '^smoke_end_to_end$' -V`) failed in 20.00 s. Incremental Debug builds succeeded for
+all history probes; their isolated smoke results were:
+
+| Revision | Result | Test seconds |
+|---|---|---:|
+| `4cbbf0d` (`system_manage`) | PASS, ctest exit 0 | 21.42 |
+| `c289455` (immediate parent of `981243f`) | PASS, ctest exit 0 | 21.81 |
+| `981243f` (standalone runtime switches to `ProcessFrame`) | FAIL, ctest exit 8; runtime exit 4 | 20.91 |
+| `ee0c8da` (legacy path removal) | same FAIL | 21.29 |
+
+This is a **Task 12.3 integration regression**, first bad commit `981243f`, not a pre-existing macOS failure.
+The earlier Linux-only observation (`--smoke-build` exit 3, MP3 decoder rejection) remains historical evidence
+for that host, but its environment/pre-existing attribution was not baseline-proven and must not explain away
+this failure. On macOS the editor report is `status: ok`, `message: Build completed`; the packaged runtime
+runs 720 frames and exits 4, reported at `tests/smoke/run_end_to_end.cmake:519`. Its report has prefs saved=true,
+slot saved=false, zero scene/UI transitions, and remains in `Scenes/main.json`. Baseline has both saves=true,
+two transitions and `status: ok`. Audio importing succeeds here; no audio decoder fix belongs in this change.
+
+**Root-cause evidence (source locations at `d8551ad`).**
+- `tests/smoke/create_fixture.cmake:410–483` places `UICanvas`, authored `RectTransform`, and visual/button
+  components on the same TitleButton/OptionButton objects; the badge and stage buttons use the same pattern.
+- `src/UI/UILayoutSystem.cpp:2414,2911` gives each canvas root the full canvas rect, then maps it to the viewport.
+  LLDB observed all three main-scene hit rects as raw `(0,0,40960,23040)` = logical `(0,0,640,360)`.
+- `src/UI/UISurfaceCoordinateMapping.cpp:237–240` accepts a center only when its topmost record belongs to the
+  requested object. For title ID 1001, topmost is option ID 1002 (canvas order 1 versus 0), so it returns null.
+- `src/runtime_main.cpp:1181` consequently sets `smokeUIFlowOk=false`, at action index 1 (`LoadFirstStage`),
+  with press phase still true. No title press is injected. The first SaveOption click did dispatch successfully;
+  the missing host seed / false native focus carry-forward is **not** this failure's cause.
+- The legacy path used authored `RectTransform::GetScreenRect` for both synthesis and button gathering;
+  switching to the real snapshot exposed the fixture's inconsistent geometry. Do not restore that split.
+
+**Authority / why fix the fixture.** Approved design
+`docs/plans/2026-08-20-ui-text-production-backbone-design.md` §8.1:459–462 establishes
+`Canvas root > parent UILayoutGroup > self UIContentSizeFitter > authored RectTransform`.
+Subplan `03-ui-layout-rendering.md:1757,2641–2647` repeats that priority and explicitly requires a canvas root
+map exactly onto the viewport. The topmost/occlusion contract in this subplan's pointer-ownership amendment
+and subplan 03 Global Constraints requires render/hit agreement. Thus the code is correct for these authored
+objects: canvas-root controls are **not forbidden**, but they are full-viewport controls. The fixture is wrong
+for its intended disjoint buttons. Preserving small root-control geometry would change public layout behavior
+and require a separately approved design/migration decision, not a smoke-test workaround.
+
+**Files / ownership.**
+- Modify `tests/test_ui_frame.cpp`: direct helper + real layout/`ProcessFrame` regression, next to the existing
+  `smoke click synthesis drives a primary click through ProcessFrame` case (currently line 1149).
+- Modify `tests/smoke/create_fixture.cmake`: hierarchy only, including the generated badge prefab.
+- Modify `tests/smoke/run_end_to_end.cmake`: exact object/UI-component counts and serialized hierarchy checks.
+- Update this section and `docs/now_going.md` **after** implementation verification, recording observed results.
+- No `src/`, `CMakeLists.txt`, dependency, shader, audio, or platform-input changes are planned.
+
+**Exact hierarchy / identity plan.** Add five canvas-only scene roots. Every root has `active:true`,
+`parentId:-1`, the original `UICanvas` payload (reference 800×600, match 0.5 and original sorting), and a
+neutral stretch `RectTransform`. It has no visual, UIButton, script, physics, or Transform component.
+Insert each root directly before its original control so the relative canvas traversal order is preserved.
+
+| Scene | New canvas root ID/name/order | Existing child ID/name | Child parent change |
+|---|---|---|---|
+| main | 1101 / TitleCanvas / 0 | 1001 / TitleButton | -1 → 1101 |
+| main | 1102 / OptionCanvas / 1 | 1002 / OptionButton | -1 → 1102 |
+| main | 1103 / BadgeCanvas / 0 | prefab instance root 1003 / TitleBadge | instance `parentId`: -1 → 1103 |
+| stage1 | 2102 / Stage1Canvas / 0 | 2002 / Stage1Button | -1 → 2102 |
+| stage2 | 3102 / Stage2Canvas / 0 | 3002 / Stage2Button | -1 → 3102 |
+
+Root payload example (repeat with the table's ID/name/order; stage2 root also uses layer 4 to match its child):
+
+```json
+{"name":"TitleCanvas","id":1101,"active":true,"parentId":-1,"components":[
+  {"type":"UICanvas","enabled":true,"referenceResolution":[800.0,600.0],
+   "matchWidthOrHeight":0.5,"sortingOrder":0},
+  {"type":"RectTransform","enabled":true,"anchorMin":[0.0,0.0],"anchorMax":[1.0,1.0],
+   "pivot":[0.5,0.5],"anchoredPosition":[0.0,0.0],"sizeDelta":[0.0,0.0]}
+]}
+```
+
+Remove **only UICanvas** from each original control's components; retain all other component payloads and
+ordering. In `TitleBadge.prefab`, retain its GUID, sole local object ID 1, local parent -1, name, rect and UILabel;
+remove only its UICanvas. The scene's unchanged prefab `rootId:1003` now attaches to BadgeCanvas 1103, with
+`modifications:[]` unchanged. No extra prefab-local object or generated child ID is introduced.
+`SceneSerializer.cpp:149–150,174–175,198–200,250–255` explicitly preserves rootId and resolves that external parent.
+The prefab remains a reusable visual subtree, not a self-contained canvas, and is still packaged/instantiated.
+
+Preserve these authored rect values exactly (all pivots .5/.5, positions 0/0, min=max anchors): title anchor
+(.5,.5), size 360×96; option (.5,.72), 300×68; badge (.5,.16), 420×56; stage1 (.5,.1), 280×72;
+stage2 (.5,.1), 320×72. Preserve label text/fonts, component sorting, canvas sorting, layers, scene paths,
+prefab GUID, audio GUIDs, and script fields. Stage1Button also owns a Transform, TilemapRenderer and AudioSource:
+keep all three on ID 2002, byte-for-byte unchanged; its new root has no world Transform. Do not accidentally
+move tilemap/audio behavior into the root. Stage2 world objects 3001/3003 and their cameras remain untouched.
+
+**Consumer audit / explicit assertion changes.**
+- `runtime_main.cpp:392–429,1165–1177`: action sequence is SaveOption → LoadFirstStage → LoadSecondStage →
+  SaveCompletion; targets are discovered by UIButton + same-object script type, not hardcoded 1001/1002.
+  The helper receives that object's current ID. IDs 1001/1002/2002/3002 therefore remain the clickable objects;
+  no runtime helper change is needed. Title text discovery still sees the same UILabel.
+- Builtin SceneLoadButton/PlayerPrefsButton/SaveSlotButton bind the same-object button; leave them together.
+  Fixture script fields reference paths/preferences/slot/audio GUIDs, not these canvas parent IDs.
+  `tests/dummy_valid_lib.cpp` has no 1001/1002/2002/3002 lookup; keep its component-owning world objects unchanged.
+- Editor `src/main.cpp:181–243` loads the scene/prefab and reports `world.Objects().size()`; no fixed count or
+  canvas-ID assumption is embedded there. Main now has **6** objects (three roots + three controls), stage1
+  and stage2 each **4**. Keep the prefab assertion meaningful: without its root the main count is 5, not 6.
+- `run_end_to_end.cmake:56`: editor count **3 → 6**; `:571`: final runtime count **3 → 4**;
+  `:596`: final `uiComponentsLoaded` **5 → 6** (root Canvas+Rect = 2; child Rect+Image+Button+Label = 4).
+  `runtime_main.cpp:355–367` counts those types across objects. Font count stays 1, sprites 2, physics bodies/
+  shapes 2, scene/UI transitions 2, scripts and all remaining report predicates stay unchanged.
+- In the existing packaged JSON checks, assert the five root IDs/types and each child parent ID by ID, not
+  vector index; assert clickable objects retain UIButton and their action script but no UICanvas. For the
+  badge, assert `rootId=1003,parentId=1103`, local ID 1 retains UILabel/RectTransform and has no UICanvas.
+  Use CMake `string(JSON ...)` over the already-read scene/prefab values; reject missing/duplicate IDs and
+  missing components with `message(FATAL_ERROR ...)`. This guards the actual generated fixture, not just the
+  independently authored unit-test arrangement. Do not replace the existing catalog/font/prefab checks.
+
+**Implementation steps / red–green gates.**
+
+- [x] **Step F1 — preserve the real red gate.** Before changing fixtures, build Debug and run
+  `ctest --preset debug -R '^smoke_end_to_end$' -V`. Expect ctest 8, editor success, runtime 4, zero UI
+  transitions and prefs=true/slot=false. Record duration/report fields here; the historical runs above already
+  prove this red state, but repeat against the executor's starting tree. Do not label audio rejection equivalent.
+- [x] **Step F2 — add focused contract coverage in `test_ui_frame.cpp`.** Reuse `UIFrameFixture`, `AddObject`,
+  `AddOffsetRect`, and its real text/layout service; clear its initial World and create the two arrangements
+  below. Test `SmokeClickPointForObject` directly, then deliver its points via `MakeSyntheticPrimaryButtonEvent`
+  and separate `ProcessFrame` press/release calls. Existing private fixture pointers must not be used after Clear.
+  The concrete test shape is:
+
+```cpp
+TEST_CASE("smoke click points respect canvas roots and child button geometry") {
+    bool children = false;
+    SUBCASE("canvas-root buttons overlap despite disjoint authored rects") {}
+    SUBCASE("child buttons preserve disjoint authored rects") { children = true; }
+    UIFrameFixture f;
+    f.World().Clear();
+    int lowClicks = 0;
+    int highClicks = 0;
+    auto addCanvas = [&](unsigned int id, int order, float x, float y) {
+        auto* object = AddObject(f.World(), id, nullptr);
+        AddOffsetRect(*object, x, y, 100.0f, 60.0f);
+        auto* canvas = object->AddComponent<UICanvas>();
+        REQUIRE(canvas != nullptr);
+        canvas->SetScaleMode(UICanvasScaleMode::ConstantPixelSize);
+        canvas->SetSortingOrder(order);
+        return object;
+    };
+    auto* lowRoot = addCanvas(children ? 1101u : 1001u, 0, 20.0f, 20.0f);
+    auto* highRoot = addCanvas(children ? 1102u : 1002u, 1, 200.0f, 120.0f);
+    auto* low = lowRoot;
+    auto* high = highRoot;
+    if (children) {
+        low = AddObject(f.World(), 1001u, lowRoot);
+        high = AddObject(f.World(), 1002u, highRoot);
+        AddOffsetRect(*low, 20.0f, 20.0f, 100.0f, 60.0f);
+        AddOffsetRect(*high, 200.0f, 120.0f, 100.0f, 60.0f);
+    }
+    auto* lowButton = low->AddComponent<UIButton>();
+    auto* highButton = high->AddComponent<UIButton>();
+    REQUIRE(lowButton != nullptr);
+    REQUIRE(highButton != nullptr);
+    lowButton->SetOnClick([&] { ++lowClicks; });
+    highButton->SetOnClick([&] { ++highClicks; });
+    const auto n = f.BuildN();
+    REQUIRE(n != nullptr);
+    const auto lp = molga::ui::SmokeClickPointForObject(*n, 1001u);
+    const auto hp = molga::ui::SmokeClickPointForObject(*n, 1002u);
+    REQUIRE(hp.has_value());
+    std::uint64_t sequence = 0;
+    auto click = [&](FixedPoint point) {
+        for (const bool down : {true, false}) {
+            auto input = f.Frame({molga::ui::MakeSyntheticPrimaryButtonEvent(
+                ++sequence, kSurfaceWindow, point, down)});
+            input.nativeWindowFocusedAtBatchStart = false; // hidden smoke window; no seed
+            (void)f.Process(input);
+        }
+    };
+    if (children) {
+        REQUIRE(lp.has_value());
+        CHECK(lp->x.Raw() == 70 * 64);
+        CHECK(lp->y.Raw() == 50 * 64);
+        CHECK(hp->x.Raw() == 250 * 64);
+        CHECK(hp->y.Raw() == 150 * 64);
+        click(*lp);
+        CHECK(lowClicks == 1);
+        CHECK(highClicks == 0);
+    } else {
+        CHECK_FALSE(lp.has_value());
+        CHECK(hp->x.Raw() == 320 * 64);
+        CHECK(hp->y.Raw() == 320 * 64);
+    }
+    click(*hp);
+    CHECK(highClicks == 1);
+    CHECK(lowClicks == (children ? 1 : 0));
+}
+```
+
+  Also assert the two root-button hit rectangles are exactly `(0,0,640,640)` and the child hit rectangles
+  exactly `(20,20,100,60)` / `(200,120,100,60)`, in raw 26.6 units, by their object IDs in `n->hitTargets`.
+  The contract test should already pass with correct production code: **do not invent a failing unit gate**
+  by breaking the implementation. The fixture E2E is the true red gate. Its child case protects against
+  future layout regressions; its root case prevents making the fixture green by permitting click-through.
+- [x] **Step F3 — restructure the generated fixture and tighten its assertions.** Apply the exact hierarchy
+  table/root payload, move only Canvas ownership, and change only the three enumerated report counts. Add the
+  packaged-JSON hierarchy assertions above. Run the focused test and Debug smoke. Expected green includes
+  both saves=true, two UI-driven scene transitions, editor objects=6, runtime objects=4, final UI components=6.
+  If another failure appears, diagnose it; do not weaken unrelated expected values to make E2E pass.
+
+**Verification commands / exit contract.** Run from the repository root. No test exclusion or sanitizer
+suppression is introduced; respect each preset's timeout, and rerun externally interrupted commands rather
+than calling them failures/passes.
+
+```bash
+cmake --build --preset debug -j 10
+ctest --preset debug -R '^test_ui_frame$' --output-on-failure
+ctest --preset debug -R '^smoke_end_to_end$' -V
+ctest --preset debug -R '^(test_ui_frame|test_ui_input|test_ui_focus|test_ui_layout|test_ui_components|test_ui|test_game_view|test_scene_runtime|test_scene_serializer|runtime_smoke)$' --output-on-failure
+ctest --preset debug --output-on-failure
+cmake --build --preset release -j 10
+ctest --preset release -R '^smoke_end_to_end$' -V
+ctest --preset release --output-on-failure
+cmake --build --preset asan -j 10
+ctest --preset asan --output-on-failure
+cmake --build --preset ubsan -j 10
+ctest --preset ubsan --output-on-failure
+```
+
+- [x] **Step F4 — run the full four-preset matrix.** Full reruns in all four presets are intentional: the
+  changed fixture is shared by every package E2E, its new parent hierarchy touches a mixed UI/tilemap object,
+  and the prior failure masked downstream smoke gates. Expected **111/111 in each preset**, including the
+  expanded doctest case within the existing `test_ui_frame` executable. Record actual counts/durations,
+  command exit codes, and any sanitizer report here; never replace observations with this expectation.
+  No new CTest target or CMake registration is necessary. This is not visible-editor/native IME qualification.
+
+**Non-goals / risks / review questions.** No changes to `TopmostHitRecordAt`, `SmokeClickPointForObject`,
+canvas-root arrangement, synthetic focus/seed/tick policy, or runtime dispatch. No smoke-only authored-rect
+path, arbitrary point fallback, forced callback, click-through, weakened physics/camera/audio assertion,
+or general legacy-scene migration. A fixture hierarchy fix does **not** promise compatibility for existing
+user scenes with small controls colocated on Canvas roots; that separate editor/migration issue belongs to
+subplan 05. Full-viewport root controls remain legal and are covered by the negative case. Keep Stage1Button's
+world-space components unchanged and check all existing downstream physics/audio probes after reparenting.
+The badge loses its self-contained canvas intentionally; it is always instantiated under the explicit scene
+canvas in this fixture, and packaged prefab/font validation must still pass. If review demands preserving the
+old root-control rendering behavior, stop for an authority decision rather than quietly changing layout.
+
+**Commit and durable-record plan (after implementation review / explicit commit authorization).** One fix
+commit for the focused test plus the two smoke CMake files; one docs commit for this subplan and
+`docs/now_going.md`. Suggested subjects: `fix: place smoke UI controls below canvas roots` and
+`docs: record macOS smoke regression verification`. End **each** message with exactly:
+
+```text
+Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+```
+
+- [x] **Step F5 — record results and update resume state.** Recorded implementation, red/green/mutation
+  evidence and completed four-preset results above; corrected the environmental inference without erasing
+  the historical Linux observation. Updated `docs/now_going.md` to fix commit `fbfe841`, approved by Opus
+  on 2026-10-25. `system_manage` is fast-forwarded to this branch with the fix and documentation record.
+  **Next:** push waits for user confirmation. Milestone 13 has not started. Genuine IME/visible interaction
+  carry-forwards remain; passing hidden-window smoke is not their qualification.
+
 ### Task 13.1: Build a platform-independent, idempotent per-window text-input arbiter
 
 **Files:**
@@ -1272,6 +2049,24 @@ a stale snapshot` guards it.
 
 - Consumes: `WindowId`, runtime target identity, `PixelRectU32`, and typed diagnostics.
 - Produces: value-owned native input/text events, `ITextInputPlatform`, C++17-comparable authority/owner/token/area values, `TextInputOwnerTransition`, and idempotent `TextInputArbiter` behavior without direct SDL calls or retired-generation history.
+
+**Inherited from Task 12.3 (landed 2026-10-18/19; user decision Q1):**
+
+- **`src/Platform/NativeInputEvent.h` and `.cpp` already exist** (commit `e93c2a8`), so Step 4b's "Create" is a
+  **Modify**: add `text` (`NativeTextEvent`, a new type that this task still creates in
+  `src/Platform/NativeTextEvent.h`) and `textInputOwnerTransition`. Landed fields: `sequence, windowId,
+  timestampNanoseconds, kind, nativeType, x, y, deltaX, deltaY, axisValue, control, keyModifiers, active`;
+  `NativeInputEventKind` already lists `TextEditing` and `TextCommit` (the host does not produce them yet);
+  `NativeSurfaceBatchStart{windowId, nativeWindowFocused, pointerWindowPixelX/Y (int32), pointerWindowPixelValid}`
+  and `NativeInputBatch::{events, surfaceStarts, FindSurface}` exist, as do `AcquireNativeInputSequence`,
+  `ScopedNativeInputSequenceForTesting` and `PeekNativeInputSequenceForTesting` (process-global, nonzero,
+  non-wrapping, exhausted at `UINT64_MAX`).
+- Non-UI SDL events (including `TEXT_INPUT`/`TEXT_EDITING` until 13.2 translates them) **consume a sequence number
+  but are not appended**; this task's text events must take theirs from the same allocator in the same position.
+- `TranslateNativeInputEvent(const void*, sequence, const NativeTranslateContext&)` takes
+  `NativeTranslateContext{gamepadInstanceId, gamepadWindowId}`; the SDL3 key modifier is read from `event.key.mod`
+  (13.2's "keysym.mod" wording is SDL2 and should be read as `event.key.mod`).
+- `UIInputEvent::traceOrdinal` is canonical-replay only; production batches leave it 0 and `sequence` orders.
 
 - [ ] **Step 1a: Write a failing platform call-audit test.**
 
@@ -1578,7 +2373,84 @@ a stale snapshot` guards it.
   git commit -m "feat: add idempotent text input arbitration"
   ```
 
+#### Implementation record — Task 13.1 (2026-10-26)
+
+Orchestrated as plan → plan review → implementation → implementation review:
+- **Execution plan:** [`execution/13.1-text-input-arbiter.md`](execution/13.1-text-input-arbiter.md), by Fable 5.1.
+- **Plan review:** [`execution/13.1-plan-review.md`](execution/13.1-plan-review.md), by Opus 5.5. Approved with
+  changes; the 4 blocking items were folded into the plan.
+- **Implementation:** Opus 5.5.
+- **Implementation review:** [`execution/13.1-implementation-review.md`](execution/13.1-implementation-review.md),
+  by gpt-6-astra, standing in for Fable 5.1 after its quota ran out.
+
+| Commit | Content |
+|---|---|
+| `e00003d` | Execution plan and plan review |
+| `cf7032a` | `TextInputOwner.h` value types (authority, request, token, area, transition), `NativeTextEvent.h`, `NativeInputEvent::{text,textInputOwnerTransition}`, `ITextInputPlatform`, the process-global non-wrapping owner-generation CAS allocator with scoped/peek test hooks, `TextInputArbiter`, and `tests/test_text_input_arbiter.cpp` (18 cases) |
+| `f184fdd` | Test hardening after the implementation review: exact-stamp `Accepts` clauses, the Clear/Stop failure matrix on every retirement path, the max watermark, and the `Accepted()` truth table. Now 23 cases / 802 assertions; no production change |
+| (this commit) | This record, the implementation review, and `docs/now_going.md` |
+
+**Decisions (orchestrator, 2026-10-26; rationale in the execution plan §10).**
+- **Q1 = B.** `Applied` means the requested end state was reached. A Clear/Stop failure is reported only through an
+  Error diagnostic. `PlatformFailed` is returned only when Start or SetArea fails.
+- **Q2 = A.** Retiring an owner clears the stored area. `SetOwner` never calls the area API.
+- **Q3 = A.** Exhausting the owner-generation allocator when the window has no owner leaves the boundary unpublished.
+- **Q4 = B.** A malformed request returns `Rejected` with one `ReferenceInvalid` Warning. Priority contention stays
+  silent.
+- **Q5 = A.** A platform failure is reported as an Error `TextInputUnavailable`. Exhaustion is a Blocker.
+- **Q6 = A.** The window-destruction erase API is deferred to 13.2.
+- **Q7 = A.** A test's "unverified runtime" request is encoded as `EditorBridge` authority. The enum is unchanged.
+
+**Deviations.**
+- **Private helpers.** Added a non-const `Find`, `RetireWithBoundary` (shared by Release and focus loss), and
+  diagnostic builders. Per-window state is exactly the four planned fields.
+- **Diagnostic order on generation exhaustion with an old owner:** Clear/Stop Errors first, then the Blocker.
+- **The 3×3 failure matrix is a fresh-fixture loop, not SUBCASEs.** doctest runs only one sibling SUBCASE per pass.
+- **The plan's single feature commit was followed by one test-only hardening commit.**
+
+**Verification (macOS arm64).**
+
+| Run | Result |
+|---|---|
+| Full `ctest --preset debug` on `cf7032a` | 112/112 |
+| Full `ctest --preset release` on `cf7032a` | 112/112 |
+| asan, `test_text_input_arbiter` + `test_ui_input/focus/frame` + `test_platform_sdl` | 5/5, with `ASAN_OPTIONS=new_delete_type_mismatch=0` |
+| ubsan, same 5 tests | 5/5 |
+| `test_text_input_arbiter` on `f184fdd` (debug, asan, ubsan) | 23 cases / 802 assertions |
+
+Mutations:
+- **Implementer:** 10 of 10 killed.
+- **Reviewer, first pass:** 12 mutants, 7 killed and 5 survived.
+- **After `f184fdd`:** all surviving reviewer mutants are killed, with forced object rebuilds.
+
+Source gates:
+- no SDL identifiers in the touched files;
+- no compiled caller of the SDL text lifecycle APIs;
+- no `fetch_add` in the allocator;
+- no second text queue.
+
+**Carried forward** (also written under each owning task's heading):
+- **13.2:**
+  - Stamp text through `StampForCurrentOwner` before the observer.
+  - Call `OnWindowFocusLost(windowId, sequence)` on `WindowFocus(false)`.
+  - Map `text`/`textInputOwnerTransition` in `MapNativeInputBatch`.
+  - Implement `SdlTextInputPlatform : ITextInputPlatform`.
+  - Add the window-destruction erase (Q6). It resets the boundary to 0, which is safe only because SDL3 never reuses
+    window ids.
+  - `TextDiagnosticRateLimitKey` ignores severity, so an earlier Error can hide a later Blocker.
+- **13.3:**
+  - Re-request ownership after a focus-loss retirement.
+  - A token is a value, not a capability.
+  - `Rejected` is silent under contention.
+- **14.1:** the production ledger keys on `boundaryPublished` and a strictly greater `boundarySequence`.
+- **14.3:**
+  - Call `SetArea` against arbiter state every frame, never against a caller cache.
+  - Ownership is `Accepted() && current == requested`.
+  - Retrying after a failed Start costs one generation and one Error per frame.
+
 ### Task 13.2: Make `EngineHost` own one strictly ordered native event vector and arbiter
+
+**Inherited from Task 13.1 (landed 2026-10-26):** see the "Carried forward" list in the Task 13.1 implementation record (text stamping, `OnWindowFocusLost`, batch mapping, `SdlTextInputPlatform : ITextInputPlatform`, window-destroy erase per Q6, logger rate-limit key).
 
 **Files:**
 
@@ -1589,8 +2461,8 @@ a stale snapshot` guards it.
 - Modify: `src/Systems/Input.h`
 - Modify: `src/Systems/Input.cpp`
 - Modify: `src/UI/UIInputEvent.h`
-- Create: `src/UI/UISurfaceCoordinateMapping.h`
-- Create: `src/UI/UISurfaceCoordinateMapping.cpp`
+- Modify: `src/UI/UISurfaceCoordinateMapping.h` (created by Task 12.3)
+- Modify: `src/UI/UISurfaceCoordinateMapping.cpp` (created by Task 12.3)
 - Modify: `src/Editor/Windows/GameViewWindow.h`
 - Modify: `src/Editor/Windows/GameViewWindow.cpp`
 - Modify: `src/Editor/ImGuiLayer.cpp`
@@ -1607,6 +2479,52 @@ a stale snapshot` guards it.
 
 - Consumes: platform-independent native values/arbiter, SDL events, and the existing `Input` state API.
 - Produces: `EngineHost::{TakeNativeInputBatch,TextInput}`, stamped `NativeEventObserver` metadata, one host-owned platform/arbiter lifetime, strict ingest sequence, immutable SDL key-modifier copies, and one checked `UISurfaceCoordinateMapping` used by pointer and later IME mapping.
+
+**Inherited obligations (from Tasks 12.1 and 12.2):**
+
+- **R10.** The router ignores which mouse button was pressed, so right and middle clicks fire
+  `onClick` and a second button's press steals capture. Recommended policy: primary only (a
+  recommendation of the 12.1 record, not yet an approved policy). **Landed in Task 12.3 (user decision Q2,
+  2026-10-18); see "Inherited from Task 12.3" below.**
+- **`PointerButton.control = Input::MouseButton`.** User decision 2026-10-18: `UIInputEvent::control`
+  carries the engine enums — `Key` = `Input::KeyCode`, `GamepadButton` = `Input::GamepadButton`,
+  `GamepadAxis` = `Input::GamepadAxis` (12.2 consumes these through `UINavigationDirectionOf` and
+  `ScrollAxisOf`) — and this task fills `PointerButton.control` with `Input::MouseButton`. **Landed in Task
+  12.3 (user decision Q2, 2026-10-18); see "Inherited from Task 12.3" below.**
+- **Activation of the focused element (Q4b, user decision 2026-10-18).** Enter, Space and gamepad South
+  → Click on the focused element is not implemented by 12.2 and had no owner in this subplan. This task
+  owns it together with R10: it must go through the router's single click authority (R7) and the
+  `UIFocusSystem` focus, not through `UIButton`.
+
+**Inherited from Task 12.3 (landed 2026-10-18/19; user decisions Q1, Q2, Q4(a), Q4(d), Q6):**
+
+- **R10 and `PointerButton.control` landed in 12.3 and are no longer obligations of this task.** The router
+  projects a non-left `PointerButton` like `PointerMotion` (pointer + hover only; no press, capture, click or
+  focus), and the host fills `PointerButton.control` with `Input::MouseButton`. **Activation of the focused element
+  (Q4b) remains owned by this task** (above).
+- **Already landed from this task's Files/Interfaces (non-text subset):** `EngineHost::TakeNativeInputBatch`
+  (take-once; a second poll while a batch is untaken does not poll and logs one `Log::Warn`), the ordered
+  `NativeInputEvent` values and sequence allocator, the surface seed in the authority's shape (int32 physical
+  pixels = floor(point × `SDL_GetWindowPixelDensity`), invalid when the density lookup fails or the value does not
+  fit), gamepad events filtered to the opened pad and stamped with `SDL_GetKeyboardFocus()`'s window at dequeue
+  time (0 = foreign), the one-time wheel flip, key modifiers copied from `event.key.mod`,
+  `src/UI/UISurfaceCoordinateMapping.{h,cpp}` with `UISurfaceCoordinateMapping::WindowPixelToCanvas`,
+  `ClipVisibleWindowPixels`, `MakeEmbeddedSurfaceMapping`, `MakeStandaloneSurfaceMapping`, `MapNativeInputBatch`
+  (event points × pixels-per-point exactly once; seeds never multiplied; unusable scale → one `LayoutInvalid`, every
+  pointer invalid), `DropUnfocusedPanelInput`, `KeepFocusingPressSuffix`, `PointerDepartureNeededOnSurfaceChange`
+  and the smoke-click helpers; `src/main.cpp` and `src/runtime_main.cpp` take the batch right after `PollEvents`.
+- **Still this task's:** text event stamping and the arbiter; the two-argument observer (the one-argument
+  `eventObserver(&event)` is still in `PollEvents`, as the Final Verification search expects); moving the
+  untaken-poll refusal (`Log::Warn`) and the sequence-exhaustion report (`Log::Error`) to the sink as
+  `ReferenceInvalid` / a Blocker; on exhaustion the host currently processes one event per poll and appends
+  nothing; `CanvasRectToWindowPixels`/cursor mapping and `sdlWindowBoundsPixels` (kept separate from the panel clip
+  `visibleWindowPixels*`); the `SDL_PushEvent` host tests, including "EngineHost hands a native batch over exactly
+  once" (compiled in 12.3, macOS-run only).
+- **One pixels-per-point source.** The host seed, the Game View layout and `MapNativeInputBatch` all use
+  `SDL_GetWindowPixelDensity` (fallback: pixel/logical per axis). IME rectangle mapping (14.3) must use the same
+  value from the same mapping object.
+- The smoke-mode synthesized input carries no seed and `nativeWindowFocusedAtBatchStart = false`; set it
+  deliberately when the smoke path gains a real host batch.
 
 - [ ] **Step 1: Write the failing native order integration test.**
 
@@ -1936,7 +2854,119 @@ a stale snapshot` guards it.
   git commit -m "feat: ingest one ordered native input stream"
   ```
 
+#### Implementation record — Task 13.2 (2026-10-26/27)
+
+Orchestrated as plan → plan review → implementation → implementation review:
+- **Execution plan:** [`execution/13.2-host-native-event-vector.md`](execution/13.2-host-native-event-vector.md),
+  by gpt-6-astra, standing in for Fable 5.1.
+- **Plan review:** [`execution/13.2-plan-review.md`](execution/13.2-plan-review.md), by Opus 5.5. Approved with
+  changes; blocking items B1–B5 were folded into the plan.
+- **Implementation:** Opus 5.5. A subagent did Slices B–F and stopped on a spend limit. The orchestrating session
+  (Opus 5.5) then did the D7 fix, Slice G and the review fixes.
+- **Implementation review:**
+  [`execution/13.2-implementation-review.md`](execution/13.2-implementation-review.md), by gpt-6-astra.
+
+| Commit | Content |
+|---|---|
+| `298a2b3` | Execution plan and plan review |
+| `6a7b24e` | Slice B: `SdlTextInputPlatform`, the checked SDL adapter (D4: physical pixels → window points, inclusive cursor `0..width`); `TextInputArbiter::OnWindowDestroyed` (D5, erase only); escalation-safe `LoggerTextDiagnosticSink` (D6) |
+| `da60e98` | Slice C: the host owns one platform and one arbiter; `EngineInit(config, sink)` at every caller (editor, runtime, six host tests, retirement probe); `EngineHost::TextInput()` |
+| `89aa8c1` | Slice D: one stamped ingest stream. Order: translate → stamp → focus-loss transition → destroy erase → two-argument observer → Input → append. Also: every event gets metadata (D2), sequence reserved before dequeue (D3), B1 assertion replacements, ImGui observer migration |
+| `321a311` | Slice E: UI payload carries text, transition and `keyRepeat`; shared forward geometry `CanvasRectToWindowPixels` / `CanvasCursorXToWindowPixel` (D9) |
+| `2bc36d4` | Slice F: focused Enter/Space/South activation through the router (D7, as planned) |
+| `69297c0` | D7 amendment: activation requires a `UISelectable` on the same object and world generation, not identity equality |
+| `87381d9` | Mutation gap: the forward mapping ignores the visible clip on its minimum edge too |
+| `0902147` | Implementation review B1: release aggregate input exactly once on exhaustion (`Input::ReleaseWindow`, `ReleaseAllCountForTesting`), plus tests for six of the reviewer's seven uncovered-mutation candidates |
+| (this commit) | This record, the implementation review, the D7 amendment in the execution plan, `docs/now_going.md`, and the 13.3 plan with its review |
+
+**Decisions (orchestrator, 2026-10-26).** D1–D10 are in the execution plan §10. One change was made during
+implementation:
+- **D7 amendment.** The plan's term `focusTarget.runtimeTarget == route.target` is unreachable for layout-published
+  records. `UILayoutSystem` sets the action target to the object's `UIButton` and the focus target only from the same
+  object's `UISelectable`. As landed in `2bc36d4`, focused activation would never have fired in production, against
+  12.3 user decision Q4b.
+- **What replaced it.** The rule is now "a `UISelectable` on the same `objectId` and `worldGeneration`".
+- **Evidence.** The published-snapshot positive rows failed on `2bc36d4` before the fix. All three dropped-term
+  mutants are killed.
+- **Where it is recorded.** The plan's §5, §6 H10 and §10 D7 carry the amendment.
+
+**Deviations.**
+- **Exhaustion clears each window's raw state through `Input::ReleaseWindow`, not `ProcessWindowFocus(false)`.**
+  Under D3 = C, `ReleaseAll` alone would let the next `Update` revive held keys. Using `ProcessWindowFocus(false)`
+  released the aggregate state twice, which was implementation review B1.
+- **`Input::ReleaseAllCountForTesting` is a new test hook.** Releases are idempotent, so "exactly once" is invisible
+  to state assertions.
+- **The plan named one feature commit per slice.** Three fix/test commits followed: `69297c0`, `87381d9` and
+  `0902147`.
+
+**Verification (macOS arm64, display available).**
+
+| Run | Result |
+|---|---|
+| Full `ctest --preset debug` on `87381d9` | 113/113, 977 s |
+| Full `ctest --preset release` on `87381d9` | 113/113, 563 s |
+| asan, the 13 §8.1 targets | 13/13, both unsuppressed and with `ASAN_OPTIONS=new_delete_type_mismatch=0`; the suppression was not needed |
+| ubsan, the same 13 targets | 13/13, 0 `runtime error` lines |
+| Full `ctest --preset debug` on `0902147` | 113/113 |
+| asan/ubsan `test_platform_sdl` and `test_game_view` on `0902147` | 2/2 each |
+| Smoke tests | Inside the full suites. |
+
+**Mutations.**
+- **§8.3 matrix, as 32 mutants** (harness kept outside the repo):
+  - 31 were killed on the first run;
+  - the survivor, the visible clip on the minimum edge, was killed after `87381d9`.
+- **D7:** the three dropped-term mutants are killed.
+- **Implementation-review candidates:** 8 mutants, all killed after `0902147`. They are:
+  - the double release;
+  - a reset on every exhausted poll;
+  - `BeginFrame` before the refusal guard;
+  - a sequence reserved before refusal;
+  - `Other` events losing their timestamp;
+  - dropping the logical or the physical viewport origin in the forward mapping;
+  - skipping the release after the final sequence is ingested.
+
+**Audits (§8.2).** The arbiter has no production `SetOwner`, `SetArea` or `Release` caller (D1 holds). The only
+engine-owned SDL text-lifecycle caller is `SdlTextInputPlatform.cpp`. The upstream `imgui_impl_sdl3.cpp` is still
+compiled and calls SDL directly, which is the staged D1 exception: **the linked-target sole-caller gate is not claimed
+until 13.3.** Also:
+- no second native text queue exists;
+- every `EngineInit` call passes a sink;
+- every observer takes two arguments.
+
+**Pending qualification (not claimed).** D1: the global sole-caller gate. D10: popup occlusion and coherent DPI,
+owned by 14.3. Review N2: destroying a focused, visible secondary window is not exercised by I6. That guarantee rests
+on the SDL 3.4.14 source audit (`SDL_windowevents.c:221` drops FOCUS_LOST while a window is being destroyed). Review
+candidate 6, the adapter→SDL call count, has no seam yet; 13.3 should add one when it qualifies the sole caller.
+
+**Carried forward.** The full lists are in the execution plan §11. They are also written under each owning task's
+heading:
+- **13.3:**
+  - Vendor the backend and make `SdlTextInputPlatform.cpp` the sole compiled caller.
+  - Forward text only for an `EditorImGui` stamp the bridge accepted for itself.
+  - A rejected request's token is a value, not a capability.
+  - Re-request after focus loss.
+  - Use physical-pixel IME data (D4).
+  - Correct the stale "sorted surfaceStarts" wording: `BuildSurfaceStarts` keeps SDL enumeration order.
+- **14.1:**
+  - Apply the attached transition at its event position, using `boundaryPublished` and a strictly greater boundary.
+  - Editing ranges stay raw UTF-8 character counts.
+  - Destroying a dead surface or world must cancel composition directly. SDL drops destruction-time FOCUS_LOST, and
+    `Release` after the erase is Rejected.
+- **14.3:**
+  - Use the one shared mapping.
+  - Reconcile the scale naming: per-texel vs per-logical-pixel.
+  - Handle the density-change frozen-area caveat.
+  - Call `SetArea` after every reacquisition.
+  - D10: fix popup occlusion and coherent DPI.
+  - Hidden smoke stays non-focused.
+- **Engine lifecycle follow-up (D8):** exception containment at the entrypoints, and visibility of runtime sink
+  diagnostics. The runtime's `VectorTextDiagnosticSink` does not print the host's exhaustion Blocker.
+
 ### Task 13.3: Make the engine-owned ImGui bridge obey the arbiter
+
+**Inherited from Task 13.2 (landed 2026-10-27):** execution plan [`execution/13.3-imgui-bridge-arbiter.md`](execution/13.3-imgui-bridge-arbiter.md) (Opus plan review approved with changes, revised). Close the staged D1 exception: vendor the backend so `SdlTextInputPlatform.cpp` is the sole compiled SDL text-lifecycle caller (verify via compile database), forward only accepted own `EditorImGui` stamps, re-request after focus-loss retirement, feed physical-pixel IME areas (13.2 D4), and read "sorted surfaceStarts" as "stable unique-id pre-event vector in SDL enumeration order". Add an adapter→SDL call-count seam (13.2 review candidate 6).
+
+**Inherited from Task 13.1 (landed 2026-10-26):** the bridge must re-request ownership after a focus-loss retirement; a token is a value, not a capability; `Rejected` is silent under contention; an "unverified" runtime request is `EditorBridge` authority (13.1 Q7).
 
 **Files:**
 
@@ -2084,6 +3114,10 @@ a stale snapshot` guards it.
   ```
 
 ### Task 14.1: Implement grapheme-safe runtime text editing as a one-event handler
+
+**Inherited from Task 13.2 (landed 2026-10-27):** apply each attached `textInputOwnerTransition` at its event position (`boundaryPublished` + strictly greater boundary); editing ranges are raw SDL UTF-8 character counts (possibly negative/out of range); dead-surface/world lifecycle cancels composition directly — SDL drops destruction-time FOCUS_LOST and `Release` after host erase is `Rejected`.
+
+**Inherited from Task 13.1 (landed 2026-10-26):** the ledger keys on `boundaryPublished` and a strictly greater `boundarySequence`; an equal-boundary non-identical transition is `ReferenceInvalid`.
 
 **Files:**
 
@@ -2683,6 +3717,10 @@ a stale snapshot` guards it.
 
 ### Task 14.3: Map Game View IME areas and enforce runtime/editor owner lifecycle
 
+**Inherited from Task 13.2 (landed 2026-10-27):** use the one shared `UISurfaceCoordinateMapping` (`CanvasRectToWindowPixels`/`CanvasCursorXToWindowPixel`); reconcile per-texel vs per-logical-pixel scale naming; the adapter queries density at `SetArea` time, so a density change with an unchanged physical area needs a coherent invalidation path; call `SetArea` after every reacquisition; D10 popup occlusion/coherent DPI fixes are owned here; hidden smoke stays non-native-focused.
+
+**Inherited from Task 13.1 (landed 2026-10-26):** the area store is empty after every owner change (13.1 Q2): call `SetArea` with the current mapped area every frame against arbiter state; ownership is `Accepted() && current == requested` (13.1 Q1 = B); failed-Start retries cost one generation + one Error per frame.
+
 **Files:**
 
 - Create: `src/Editor/GameViewTextInputMapping.h`
@@ -3050,14 +4088,15 @@ a stale snapshot` guards it.
 
   ```bash
   rg -n 'orderedEvents' src/UI
-  rg -n 'Drain(Text|NativeText)|PendingTextEvents|vector<.*PlannedUIEvent' src/UI src/Platform src/Core
+  rg -n 'Drain(Text|NativeText)|PendingTextEvents' src/UI src/Platform src/Core
+  rg -n 'vector<.*PlannedUIEvent' src/UI src/Platform src/Core
   rg -n '\bNativeInputEvents\(\)|eventObserver\(&event\)|function<void\(const void\*\)>' \
     src tests
   rg -n 'SDL_(StartTextInput|StopTextInput|ClearComposition|SetTextInputArea)' \
     src external/imgui/backends/imgui_impl_sdl3.cpp
   ```
 
-  Expected: `orderedEvents` iteration appears only in `UISystem::ProcessFrame`; the drain/second-vector and old reusable-batch/one-argument observer searches have no production matches; compiled `src/` lifecycle calls appear only in `SdlTextInputPlatform.cpp`.
+  Expected: the single-pass iteration of `orderedEvents` appears only in `UISystem::ProcessFrame` (the host-batch mapping in `UISurfaceCoordinateMapping.cpp` builds the vector and the Game View focusing-press helper trims it, neither iterates it to dispatch); the drain searches have no matches; `vector<...PlannedUIEvent>` appears **only** as the local plan vector in `src/UI/UISystem.cpp` (Task 12.3 R2 — the plan-level audit of 12.1 requires it); the old reusable-batch/one-argument observer searches have no production matches once Task 13.2 has landed; compiled `src/` lifecycle calls appear only in `SdlTextInputPlatform.cpp`.
 
 ## Execution Handoff
 

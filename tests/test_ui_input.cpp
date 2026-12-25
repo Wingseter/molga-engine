@@ -31,12 +31,17 @@
 #include "Text/TextLayoutService.h"
 #include "Text/TextShapingService.h"
 #include "SmokeTestSupport.h"
+#include "Systems/Input.h"
+#include "UI/UIFocusSystem.h"
 #include "UI/UIInputEvent.h"
 #include "UI/UIInputRouter.h"
+#include "UI/UIInteractionState.h"
 #include "UI/UILayoutSnapshot.h"
 #include "UI/UILayoutSystem.h"
 #include "UI/UIRuntimeIdentity.h"
+#include "UI/UIRuntimeInvalidation.h"
 #include "UI/UIScrollSystem.h"
+#include "UI/UISystem.h"
 #include "UI/UITextInputVisualState.h"
 
 #include <algorithm>
@@ -156,6 +161,13 @@ public:
         std::size_t total = 0;
         for (const auto& record : records_) {
             if (record.code == code && record.subsystem == subsystem) ++total;
+        }
+        return total;
+    }
+    std::size_t CountSeverity(molga::text::TextSeverity severity) const {
+        std::size_t total = 0;
+        for (const auto& record : records_) {
+            if (record.severity == severity) ++total;
         }
         return total;
     }
@@ -564,7 +576,7 @@ public:
     }
 
     // ── 접근자 ──────────────────────────────────────────────────────────────
-    World& World() { return world_; }
+    ::World& World() { return world_; }
     UIInputRouter& Router() { return router_; }
     CountingDiagnosticSink& Diagnostics() { return sink_; }
     molga::WindowId SurfaceWindowId() const noexcept { return kSurfaceWindow; }
@@ -652,6 +664,7 @@ public:
         return IdentityOf(*rectlessButton_);
     }
     UIButton& PresetButton() { return *presetButton_; }
+    UIButton& OverflowButton() { return *overflowButton_; }
     int OverflowClicks() const noexcept { return overflowClicks_; }
     int RowClicks() const noexcept { return rowClicks_; }
     int DeleteClicks() const noexcept { return deleteClicks_; }
@@ -685,6 +698,14 @@ public:
                              molga::WindowId window = kSurfaceWindow) const {
         return Pointer(UIInputEventKind::PointerMotion, sequence, point, false,
                        window);
+    }
+    // 포인터 이동에 부호 있는 변위를 함께 싣는다 — 드래그 스크롤의 입력이다.
+    UIInputEvent PointerDrag(std::uint64_t sequence, FixedPoint point,
+                             std::int32_t deltaXRaw,
+                             std::int32_t deltaYRaw) const {
+        UIInputEvent event = PointerMove(sequence, point);
+        event.logicalDelta = RawPoint(deltaXRaw, deltaYRaw);
+        return event;
     }
     UIInputEvent PointerDeparture(std::uint64_t sequence) const {
         UIInputEvent event;
@@ -836,6 +857,22 @@ public:
     void HideHighAndPublishNewGeometry() {
         world_.RemoveByIds({kHighButtonId});
         // 새 기하다: 아래 버튼이 겹침 지점의 유일한 대상이 되고 크기도 달라진다.
+        GameObject* low = world_.FindById(kLowButtonId);
+        REQUIRE(low != nullptr);
+        auto* rect = low->GetComponent<RectTransform>();
+        REQUIRE(rect != nullptr);
+        rect->SetSizeDelta({150.0f, 150.0f});
+        Rebuild();
+    }
+
+    // 대상을 지우지 않고 N2에서만 뺀다. 이 픽스처의 월드는 Play 중이 아니라
+    // SetActive(false)가 OnDisable을 발화하지 않으므로 표의 항목(캡처 등)이
+    // 그대로 남는다 — 제거(RemoveByIds)는 OnDisable이 항목을 치운다.
+    void DeactivateHighAndPublishNewGeometry() {
+        GameObject* high = world_.FindById(kHighButtonId);
+        REQUIRE(high != nullptr);
+        REQUIRE_FALSE(world_.IsRunning());
+        high->SetActive(false);
         GameObject* low = world_.FindById(kLowButtonId);
         REQUIRE(low != nullptr);
         auto* rect = low->GetComponent<RectTransform>();
@@ -2071,6 +2108,8 @@ static_assert(ForbidsEventVectors<UIInputRouter>(),
               "UIInputRouter must not expose a vector-processing API");
 static_assert(ForbidsEventVectors<molga::ui::UIScrollSystem>(),
               "UIScrollSystem must not expose a vector-processing API");
+static_assert(ForbidsEventVectors<molga::ui::UIFocusSystem>(),
+              "UIFocusSystem must not expose a vector-processing API");
 
 }  // namespace
 
@@ -2079,6 +2118,7 @@ TEST_CASE("no UI subsystem exposes an event-vector processing API") {
     // 이 실행 파일 안에서 평가되었다는 것을 보고서에 남긴다.
     CHECK(ForbidsEventVectors<UIInputRouter>());
     CHECK(ForbidsEventVectors<molga::ui::UIScrollSystem>());
+    CHECK(ForbidsEventVectors<molga::ui::UIFocusSystem>());
     CHECK_FALSE(ForbidsEventVectors<OneArgumentCanary>());
     CHECK_FALSE(ForbidsEventVectors<MirroredSignatureCanary>());
     CHECK_FALSE(ForbidsEventVectors<NonPublicCanary>());
@@ -2089,6 +2129,24 @@ TEST_CASE("no UI subsystem exposes an event-vector processing API") {
                            std::declval<const UISnapshot&>(),
                            std::declval<const PlannedUIEvent&>(),
                            std::declval<molga::text::TextDiagnosticSink&>())),
+                       UIEventHandlerResult>::value);
+    // UIScrollSystem도 한 이벤트짜리 발송 하나뿐이다.
+    CHECK(std::is_same<decltype(std::declval<molga::ui::UIScrollSystem&>()
+                                    .HandleEvent(
+                                        std::declval<::World&>(),
+                                        std::declval<const UISnapshot&>(),
+                                        std::declval<const PlannedUIEvent&>(),
+                                        std::declval<
+                                            molga::text::TextDiagnosticSink&>())),
+                       UIEventHandlerResult>::value);
+    // UIFocusSystem도 마찬가지다.
+    CHECK(std::is_same<decltype(std::declval<molga::ui::UIFocusSystem&>()
+                                    .HandleEvent(
+                                        std::declval<::World&>(),
+                                        std::declval<const UISnapshot&>(),
+                                        std::declval<const PlannedUIEvent&>(),
+                                        std::declval<
+                                            molga::text::TextDiagnosticSink&>())),
                        UIEventHandlerResult>::value);
 }
 
@@ -3110,6 +3168,18 @@ TEST_CASE("hover over a decorative child hovers its owner") {
     CHECK(*hover.targetFromSnapshotN == f.OverflowButtonIdentity());
     CHECK(state.hovered == f.OverflowButtonIdentity());
     CHECK_FALSE(state.pointerCapture.has_value());
+
+    // 발송하면 주인 버튼이 hover가 된다. 계획만 보던 이 케이스가 표를 보지
+    // 않으면 라우터가 hover를 안 써도 초록이다.
+    CHECK_FALSE(f.OverflowButton().IsHovered());
+    const auto result = f.Router().HandleEvent(f.World(), *n, hover,
+                                               f.Diagnostics());
+    CHECK(result.callbackDelivered);
+    CHECK(f.OverflowButton().IsHovered());
+    CHECK_FALSE(f.OverflowButton().IsPressed());
+    const molga::ui::UISurfaceKey key{kSurfaceWindow, f.World().Generation()};
+    CHECK(molga::ui::UIInteractionStateTable::Get().SurfaceOrEmpty(key).hovered ==
+          f.OverflowButtonIdentity());
 }
 
 // self-or-ancestor: 스크롤 뷰의 배경 위 휠은 그 뷰 자신을 스크롤한다.
@@ -3216,4 +3286,1044 @@ TEST_CASE("a disabled selectable inside a clickable row absorbs its own press") 
     for (const auto& plan : plans) CHECK_FALSE(plan.targetFromSnapshotN);
     DispatchAll(f, *n, plans);
     CHECK(f.RowClicks() == 0);
+}
+
+// ── Task 12.2 Step A: UIButton 포인터 상태는 표면 키 표가 가진다 ─────────────
+namespace {
+
+std::uint64_t SemanticGeneration() {
+    return molga::ui::UIRuntimeInvalidationClock::Current()
+        .semanticDirtyGeneration;
+}
+
+}  // namespace
+
+TEST_CASE("UIButton getters read the surface-keyed interaction table") {
+    UIFrozenInputFixture f;
+    auto& table = molga::ui::UIInteractionStateTable::Get();
+    const molga::ui::UISurfaceKey key{kSurfaceWindow, f.World().Generation()};
+    auto next = table.SurfaceOrEmpty(key);
+    next.buttons[f.HighButtonIdentity()] =
+        molga::ui::UIButtonPointerState{true, true, false};
+    CHECK(table.Apply(key, next, &f.Diagnostics(), "test", 0));
+
+    CHECK(f.HighButton().IsPressed());
+    CHECK(f.HighButton().IsHovered());
+    CHECK_FALSE(f.HighButton().WasClickedThisFrame());
+    CHECK(f.HighButton().CurrentColor() == f.HighButton().GetPressedColor());
+    CHECK_FALSE(f.LowButton().IsPressed());
+    CHECK(f.LowButton().CurrentColor() == f.LowButton().GetNormalColor());
+
+    // 상호작용 불가로 바꾸면 표의 항목도 함께 사라진다.
+    f.HighButton().SetInteractable(false);
+    CHECK_FALSE(f.HighButton().IsPressed());
+    CHECK_FALSE(f.HighButton().IsHovered());
+    CHECK(table.ButtonState(key, f.HighButtonIdentity()) ==
+          molga::ui::UIButtonPointerState{});
+    CHECK(table.SurfaceCountForWorld(f.World().Generation()) == 0);
+}
+
+TEST_CASE("Apply publishes one semantic generation per visible change and none for a no-op") {
+    UIFrozenInputFixture f;
+    auto& table = molga::ui::UIInteractionStateTable::Get();
+    const molga::ui::UISurfaceKey key{kSurfaceWindow, f.World().Generation()};
+    const auto high = f.HighButtonIdentity();
+
+    auto pressed = table.SurfaceOrEmpty(key);
+    pressed.buttons[high] = molga::ui::UIButtonPointerState{true, true, false};
+
+    const auto before = SemanticGeneration();
+    bool changed = false;
+    CHECK(table.Apply(key, pressed, &f.Diagnostics(), "test", 0, &changed));
+    CHECK(changed);
+    CHECK(SemanticGeneration() == before + 1);
+
+    // 같은 상태를 다시 쓰면 세대도, changed도 없다.
+    CHECK(table.Apply(key, pressed, &f.Diagnostics(), "test", 0, &changed));
+    CHECK_FALSE(changed);
+    CHECK(SemanticGeneration() == before + 1);
+
+    // clickedThisFrame만 달라지면 저장은 하되 세대는 올리지 않는다.
+    auto clicked = pressed;
+    clicked.buttons[high].clickedThisFrame = true;
+    CHECK(table.Apply(key, clicked, &f.Diagnostics(), "test", 0, &changed));
+    CHECK_FALSE(changed);
+    CHECK(SemanticGeneration() == before + 1);
+    CHECK(table.ButtonState(key, high).clickedThisFrame);
+
+    // 소진: 이전 상태가 그대로 남고, Blocker 하나가 보고된다.
+    {
+        molga::ui::ScopedUIRuntimeGenerationForTesting guard(
+            molga::ui::UIRuntimeGenerationKind::SemanticDirty, UINT64_MAX);
+        auto released = clicked;
+        released.buttons[high] = molga::ui::UIButtonPointerState{true, false, false};
+        CHECK_FALSE(table.Apply(key, released, &f.Diagnostics(), "test", 0,
+                                &changed));
+        CHECK_FALSE(changed);
+    }
+    CHECK(table.ButtonState(key, high).pressed);
+    CHECK(f.Diagnostics().CountFrom(TextDiagnosticCode::LayoutInvalid, "test") == 1);
+    CHECK(f.Diagnostics().CountSeverity(molga::text::TextSeverity::Blocker) == 1);
+}
+
+TEST_CASE("a scene replaced through Objects() clears a destroyed button without walking the dying vector") {
+    UIFrozenInputFixture f;
+    auto& table = molga::ui::UIInteractionStateTable::Get();
+    const auto gen = f.World().Generation();
+    const molga::ui::UISurfaceKey key{kSurfaceWindow, gen};
+    auto pressed = table.SurfaceOrEmpty(key);
+    pressed.buttons[f.HighButtonIdentity()] =
+        molga::ui::UIButtonPointerState{true, true, false};
+    REQUIRE(table.Apply(key, pressed, &f.Diagnostics(), "test", 0));
+    REQUIRE(table.ButtonState(key, f.HighButtonIdentity()).pressed);
+    // 편집기 장면 열기(SceneSerializer::DeserializeScene)처럼 벡터를 직접 비운다.
+    // 앞 오브젝트가 먼저 해제되므로, OnDisable이 World::FindById로 소속을
+    // 확인하면 해제된 메모리를 읽는다(ASan heap-use-after-free로 드러난다).
+    f.World().Objects().clear();
+    CHECK(table.SurfaceCountForWorld(gen) == 0);
+}
+
+TEST_CASE("releasing a world drops its interaction surfaces") {
+    UIFrozenInputFixture f;
+    auto& table = molga::ui::UIInteractionStateTable::Get();
+    const auto gen = f.World().Generation();
+    const molga::ui::UISurfaceKey key{kSurfaceWindow, gen};
+    auto next = table.SurfaceOrEmpty(key);
+    next.focused = f.ComboSelectableIdentity();
+    next.buttons[f.HighButtonIdentity()] =
+        molga::ui::UIButtonPointerState{true, true, false};
+    REQUIRE(table.Apply(key, next, &f.Diagnostics(), "test", 0));
+    REQUIRE(table.SurfaceCountForWorld(gen) == 1);
+    REQUIRE(f.HighButton().IsPressed());
+
+    const auto before = SemanticGeneration();
+    table.OnWorldReleased(gen);
+    CHECK(table.SurfaceCountForWorld(gen) == 0);
+    CHECK_FALSE(f.HighButton().IsPressed());
+    // 죽은 월드의 표를 놓는 일은 보이는 상태가 아니다.
+    CHECK(SemanticGeneration() == before);
+}
+
+TEST_CASE("the production release seam reclaims the interaction surfaces") {
+    UIFrozenInputFixture f;
+    auto& table = molga::ui::UIInteractionStateTable::Get();
+    const auto gen = f.World().Generation();
+    auto next = table.SurfaceOrEmpty({kSurfaceWindow, gen});
+    next.focused = f.ComboSelectableIdentity();
+    REQUIRE(table.Apply({kSurfaceWindow, gen}, next, nullptr, "test", 0));
+    // 분리 창의 표면도 하나 더 쓴다(표면마다 따로 회수돼야 한다).
+    const molga::ui::UISurfaceKey detached{kSurfaceWindow + 1, gen};
+    auto pressed = table.SurfaceOrEmpty(detached);
+    pressed.buttons[f.HighButtonIdentity()] =
+        molga::ui::UIButtonPointerState{true, true, false};
+    REQUIRE(table.Apply(detached, pressed, nullptr, "test", 0));
+    REQUIRE(table.SurfaceCountForWorld(gen) == 2);
+
+    // 직접 표를 부르지 않는다: World가 알리는 바로 그 길(UISystem)이다.
+    UISystem::Get().OnWorldReleased(gen);
+    CHECK(table.SurfaceCountForWorld(gen) == 0);
+}
+
+// ── Task 12.2 Step B: 라우터가 hover/press/click의 유일한 권위 ───────────────
+namespace {
+
+// 계획 하나를 라우터로 보내 누산기에 합친다. 합치기 결과도 함께 돌려준다.
+struct OneDispatch {
+    UIEventHandlerResult result;
+    UIEventMergeStatus merge = UIEventMergeStatus::RejectedSpent;
+    molga::ui::UIEventDispatchRecord record;
+};
+
+OneDispatch DispatchOne(UIFrozenInputFixture& f, const UISnapshot& n,
+                        const PlannedUIEvent& plan) {
+    OneDispatch out;
+    UIEventDispatchAccumulator accumulator(plan, f.Diagnostics());
+    out.result = f.Router().HandleEvent(f.World(), n, plan, f.Diagnostics());
+    out.merge = accumulator.Merge(out.result);
+    out.record = std::move(accumulator).Finish();
+    return out;
+}
+
+molga::ui::UISurfaceKey SurfaceKeyOf(UIFrozenInputFixture& f) {
+    return molga::ui::UISurfaceKey{kSurfaceWindow, f.World().Generation()};
+}
+
+molga::ui::UISurfaceInteractionState SurfaceOf(UIFrozenInputFixture& f) {
+    return molga::ui::UIInteractionStateTable::Get().SurfaceOrEmpty(
+        SurfaceKeyOf(f));
+}
+
+// 표에 손으로 상태를 심는다. 심는 것 자체가 시험 대상이 아닐 때만 쓴다.
+void SeedSurface(UIFrozenInputFixture& f,
+                 const molga::ui::UISurfaceInteractionState& state) {
+    REQUIRE(molga::ui::UIInteractionStateTable::Get().Apply(
+        SurfaceKeyOf(f), state, nullptr, "test", 0));
+}
+
+}  // namespace
+
+TEST_CASE("the router, not the live interactable flag, decides a click") {
+    UIFrozenInputFixture f;
+    const auto n = f.BuildSnapshot();
+    const FixedPoint overlap = PxPoint(10.0f, 10.0f);
+    auto state = f.InitialPlanningState();
+    const auto plans = f.ProjectAll(
+        *n, {f.PointerDown(50, overlap), f.PointerUp(51, overlap)}, state);
+    REQUIRE(plans[0].targetFromSnapshotN);
+    REQUIRE(plans[1].targetFromSnapshotN);
+
+    CHECK(DispatchOne(f, *n, plans[0]).merge == UIEventMergeStatus::Merged);
+    REQUIRE(f.HighButton().IsPressed());
+    // N은 아직 상호작용 가능이라고 말한다. 계획과 발송 사이에 살아 있는 플래그만
+    // 꺼진다 — 클릭을 정하는 것은 스냅샷 N이지 이 플래그가 아니다(R7).
+    f.HighButton().SetInteractable(false);
+
+    const auto release = DispatchOne(f, *n, plans[1]);
+    CHECK(release.merge == UIEventMergeStatus::Merged);
+    CHECK(f.HighButtonClicks() == 1);
+    CHECK(release.record.delivered);
+    CHECK(release.record.consumed);
+    CHECK((release.record.actionMask & UIEventActionBit(UIEventAction::Click)) != 0);
+    CHECK((release.record.actionMask & UIEventActionBit(UIEventAction::Release)) != 0);
+    CHECK(f.HighButton().WasClickedThisFrame());
+    // 표 자체를 본다: IsPressed()/IsHovered()는 꺼진 버튼에서 getter가 가려 주므로
+    // 항목이 실제로 어떻게 쓰였는지는 표에서만 보인다.
+    const auto entry =
+        molga::ui::UIInteractionStateTable::Get().ButtonState(
+            SurfaceKeyOf(f), f.HighButtonIdentity());
+    CHECK(entry.clickedThisFrame);
+    CHECK(entry.hovered);
+    CHECK_FALSE(entry.pressed);
+    CHECK_FALSE(SurfaceOf(f).pointerCapture.has_value());
+}
+
+TEST_CASE("a pointer departure clears capture and residual pressed but not focus") {
+    UIFrozenInputFixture f;
+    const auto n = f.BuildSnapshot();
+    auto state = f.InitialPlanningState();
+    const auto plans = f.ProjectAll(
+        *n, {f.PointerDown(60, PxPoint(210.0f, 10.0f)),
+             f.PointerDeparture(61)},
+        state);
+    REQUIRE(plans[0].targetFromSnapshotN);
+    REQUIRE(plans[0].focusTargetFromSnapshotN);
+    CHECK(DispatchOne(f, *n, plans[0]).merge == UIEventMergeStatus::Merged);
+    CHECK(f.ComboButton().IsPressed());
+    CHECK(SurfaceOf(f).pointerCapture == f.ComboButtonIdentity());
+    CHECK(SurfaceOf(f).hovered == f.ComboButtonIdentity());
+
+    const auto before = SemanticGeneration();
+    REQUIRE_FALSE(plans[1].targetFromSnapshotN);
+    const auto departure = DispatchOne(f, *n, plans[1]);
+    // 대상 없는 결과는 dirty 플래그만 가질 수 있고, 누산기가 그것을 받아들인다.
+    CHECK(departure.merge == UIEventMergeStatus::Merged);
+    CHECK(departure.result.visualDirty);
+    CHECK(departure.result.actionMask == 0);
+    CHECK_FALSE(departure.result.consumed);
+    CHECK_FALSE(departure.result.callbackDelivered);
+    CHECK_FALSE(departure.result.resolvedStageTarget.has_value());
+    CHECK(SemanticGeneration() == before + 1);
+
+    CHECK_FALSE(f.ComboButton().IsPressed());
+    CHECK_FALSE(f.ComboButton().IsHovered());
+    const auto surface = SurfaceOf(f);
+    CHECK_FALSE(surface.pointerCapture.has_value());
+    CHECK_FALSE(surface.hovered.has_value());
+    // 포커스는 이 단계(라우터)의 것이 아니다. 표의 focused 칸을 건드리지 않는다.
+    // Task 12.2 Step C가 UIFocusSystem을 얹은 뒤 여기서 focus가 남는 것을 본다.
+    CHECK_FALSE(surface.focused.has_value());
+
+    // 이미 비어 있는 표면에 다시 이탈이 오면 세대는 올라가지 않는다.
+    const auto again = DispatchOne(f, *n, plans[1]);
+    CHECK(again.merge == UIEventMergeStatus::Merged);
+    CHECK_FALSE(again.result.visualDirty);
+    CHECK(SemanticGeneration() == before + 1);
+}
+
+TEST_CASE("targetless pointer plans mirror the planner's projection") {
+    UIFrozenInputFixture f;
+    const auto n = f.BuildSnapshot();
+    const FixedPoint empty = PxPoint(700.0f, 500.0f);
+    const FixedPoint onHigh = PxPoint(10.0f, 10.0f);
+    const auto high = f.HighButtonIdentity();
+    const auto low = f.LowButtonIdentity();
+    using molga::ui::UIButtonPointerState;
+
+    const auto seeded = [&] {
+        molga::ui::UISurfaceInteractionState state;
+        state.pointerCapture = high;
+        state.hovered = high;
+        state.buttons[high] = UIButtonPointerState{true, true, false};
+        state.buttons[low] = UIButtonPointerState{true, false, false};
+        return state;
+    };
+
+    SUBCASE("a press over nothing clears capture, hover and every pressed bit") {
+        SeedSurface(f, seeded());
+        auto state = f.InitialPlanningState();
+        const auto plan = f.Router().PlanNext(*n, kSurfaceWindow,
+                                              f.PointerDown(80, empty), state);
+        REQUIRE_FALSE(plan.targetFromSnapshotN);
+        const auto out = DispatchOne(f, *n, plan);
+        CHECK(out.merge == UIEventMergeStatus::Merged);
+        CHECK(out.result.visualDirty);
+        const auto surface = SurfaceOf(f);
+        CHECK_FALSE(surface.pointerCapture.has_value());
+        CHECK_FALSE(surface.hovered.has_value());
+        CHECK(surface.buttons.empty());
+    }
+    SUBCASE("an uncaptured motion over nothing clears hover but keeps pressed") {
+        SeedSurface(f, seeded());
+        auto state = f.InitialPlanningState();
+        const auto plan = f.Router().PlanNext(*n, kSurfaceWindow,
+                                              f.PointerMove(81, empty), state);
+        REQUIRE_FALSE(plan.targetFromSnapshotN);
+        REQUIRE_FALSE(plan.capturedPointerFromSnapshotN);
+        const auto out = DispatchOne(f, *n, plan);
+        CHECK(out.merge == UIEventMergeStatus::Merged);
+        CHECK(out.result.visualDirty);
+        const auto surface = SurfaceOf(f);
+        CHECK_FALSE(surface.hovered.has_value());
+        CHECK(surface.pointerCapture == high);
+        REQUIRE(surface.buttons.count(high) == 1);
+        CHECK_FALSE(surface.buttons.at(high).hovered);
+        CHECK(surface.buttons.at(high).pressed);
+        CHECK(surface.buttons.count(low) == 0);
+    }
+    SUBCASE("an uncaptured release clears capture and pressed but leaves hover") {
+        SeedSurface(f, seeded());
+        auto state = f.InitialPlanningState();
+        const auto plan = f.Router().PlanNext(*n, kSurfaceWindow,
+                                              f.PointerUp(82, onHigh), state);
+        REQUIRE_FALSE(plan.targetFromSnapshotN);
+        const auto out = DispatchOne(f, *n, plan);
+        CHECK(out.merge == UIEventMergeStatus::Merged);
+        CHECK(out.result.visualDirty);
+        CHECK(f.HighButtonClicks() == 0);
+        const auto surface = SurfaceOf(f);
+        CHECK_FALSE(surface.pointerCapture.has_value());
+        CHECK(surface.hovered == high);
+        REQUIRE(surface.buttons.count(high) == 1);
+        CHECK(surface.buttons.at(high).hovered);
+        CHECK_FALSE(surface.buttons.at(high).pressed);
+    }
+    SUBCASE("a captured motion whose route N dropped changes nothing") {
+        // 캡처를 N1에서 세운 뒤 대상을 N2에서 뺀다.
+        auto state = f.InitialPlanningState();
+        const auto press = f.Router().PlanNext(*n, kSurfaceWindow,
+                                               f.PointerDown(83, onHigh), state);
+        REQUIRE(press.targetFromSnapshotN);
+        REQUIRE(DispatchOne(f, *n, press).merge == UIEventMergeStatus::Merged);
+        // 제거하면 OnDisable이 표의 캡처를 치우므로, N2에서만 빼서 캡처를 남긴다.
+        f.DeactivateHighAndPublishNewGeometry();
+        const auto n2 = f.Snapshot();
+        const auto move = f.Router().PlanNext(*n2, kSurfaceWindow,
+                                              f.PointerMove(84, empty), state);
+        REQUIRE(move.capturedPointerFromSnapshotN);
+        REQUIRE_FALSE(move.targetFromSnapshotN);
+        const auto before = SurfaceOf(f);
+        // 전제: N2에서 빠진 대상의 캡처가 표에 아직 있어야 이 케이스가 시험이다.
+        REQUIRE(before.pointerCapture == high);
+        const auto generation = SemanticGeneration();
+        const auto out = DispatchOne(f, *n2, move);
+        CHECK(out.merge == UIEventMergeStatus::Merged);
+        CHECK_FALSE(out.result.visualDirty);
+        CHECK(SemanticGeneration() == generation);
+        const auto after = SurfaceOf(f);
+        CHECK(after.pointerCapture == before.pointerCapture);
+        CHECK(after.hovered == before.hovered);
+        CHECK(after.buttons.size() == before.buttons.size());
+    }
+}
+
+TEST_CASE("RemoveByIds of a pressed button clears its table entries") {
+    UIFrozenInputFixture f;
+    auto& table = molga::ui::UIInteractionStateTable::Get();
+    const auto n = f.BuildSnapshot();
+    const auto high = f.HighButtonIdentity();
+    auto state = f.InitialPlanningState();
+    const auto down = f.Router().PlanNext(
+        *n, kSurfaceWindow, f.PointerDown(40, PxPoint(10.0f, 10.0f)), state);
+    REQUIRE(down.targetFromSnapshotN);
+    REQUIRE(DispatchOne(f, *n, down).merge == UIEventMergeStatus::Merged);
+    REQUIRE(SurfaceOf(f).pointerCapture == high);
+    REQUIRE(SurfaceOf(f).hovered == high);
+    REQUIRE(SurfaceOf(f).buttons.count(high) == 1);
+    // 제거된 버튼의 OnDisable이 자기 항목(캡처, hover, pressed)을 표에서 치운다.
+    f.World().RemoveByIds({kHighButtonId});
+    const auto surface = SurfaceOf(f);
+    CHECK_FALSE(surface.pointerCapture.has_value());
+    CHECK_FALSE(surface.hovered.has_value());
+    CHECK(surface.buttons.count(high) == 0);
+    CHECK(table.SurfaceCountForWorld(f.World().Generation()) == 0);
+}
+
+TEST_CASE("a release whose captured target no longer resolves still clears residual pressed") {
+    UIFrozenInputFixture f;
+    const auto n1 = f.BuildSnapshot();
+    const FixedPoint onHigh = PxPoint(10.0f, 10.0f);
+    const auto high = f.HighButtonIdentity();
+    auto state = f.InitialPlanningState();
+    const auto plans = f.ProjectAll(
+        *n1, {f.PointerDown(70, onHigh), f.PointerUp(71, onHigh)}, state);
+    REQUIRE(plans[0].targetFromSnapshotN);
+    REQUIRE(plans[1].targetFromSnapshotN);
+    REQUIRE(DispatchOne(f, *n1, plans[0]).merge == UIEventMergeStatus::Merged);
+    REQUIRE(SurfaceOf(f).pointerCapture == high);
+    REQUIRE(SurfaceOf(f).buttons.count(high) == 1);
+
+    // 식별자 소실. 제거는 OnDisable에서 표의 항목을 치우므로, 놓기 경로가 낡은
+    // 캡처를 만나는 상황을 만들려면 제거 뒤에 같은 상태를 다시 심어야 한다
+    // (심는 것 자체는 시험 대상이 아니다).
+    const auto stale = SurfaceOf(f);
+    f.HideHighAndPublishNewGeometry();
+    CHECK_FALSE(SurfaceOf(f).pointerCapture.has_value());
+    SeedSurface(f, stale);
+    f.Diagnostics().Clear();
+    // 전제: 표에는 낡은 캡처와 pressed가 있고 식별자는 더 이상 풀리지 않는다.
+    // 아니면 이 케이스는 놓기 경로를 시험하지 않는다.
+    REQUIRE(SurfaceOf(f).pointerCapture == high);
+    REQUIRE(SurfaceOf(f).buttons.count(high) == 1);
+    REQUIRE(f.World().FindById(kHighButtonId) == nullptr);
+
+    const auto release = DispatchOne(f, *n1, plans[1]);
+    CHECK(release.merge == UIEventMergeStatus::Merged);
+    CHECK_FALSE(release.result.callbackDelivered);
+    CHECK_FALSE(release.result.consumed);
+    CHECK(release.result.actionMask == 0);
+    // 단계 대상은 그대로 남아 누산기가 검증한다.
+    REQUIRE(release.result.resolvedStageTarget.has_value());
+    CHECK(release.result.resolvedStageTarget->runtimeTarget == high);
+    CHECK(f.Diagnostics().CountFrom(TextDiagnosticCode::ReferenceInvalid,
+                                    "ui.input") == 1);
+    CHECK(f.HighButtonClicks() == 0);
+    const auto surface = SurfaceOf(f);
+    CHECK_FALSE(surface.pointerCapture.has_value());
+    // 사라진 대상의 항목과 hover는 같은 놓기가 함께 치운다(낡은 id가 남지 않는다).
+    CHECK(surface.buttons.count(high) == 0);
+    CHECK_FALSE(surface.hovered.has_value());
+    CHECK(molga::ui::UIInteractionStateTable::Get().SurfaceCountForWorld(
+              f.World().Generation()) == 0);
+}
+
+TEST_CASE("press, hover and release each publish one semantic generation and a repeat publishes none") {
+    UIFrozenInputFixture f;
+    const auto n = f.BuildSnapshot();
+    const FixedPoint onHigh = PxPoint(10.0f, 10.0f);
+    // 프리셋 버튼의 Label 위. 캡처된 High를 벗어나는 자리다.
+    const FixedPoint onPresetLabel = PxPoint(110.0f, 330.0f);
+    auto state = f.InitialPlanningState();
+    const auto plans = f.ProjectAll(
+        *n, {f.PointerDown(90, onHigh), f.PointerMove(91, onPresetLabel),
+             f.PointerUp(92, onPresetLabel),
+             f.PointerMove(93, onPresetLabel)},
+        state);
+    REQUIRE(plans[0].targetFromSnapshotN);
+    REQUIRE(plans[1].capturedPointerFromSnapshotN);
+    REQUIRE(plans[1].targetFromSnapshotN);
+    REQUIRE(plans[3].targetFromSnapshotN);
+    REQUIRE(*plans[3].targetFromSnapshotN == f.PresetButtonIdentity());
+
+    auto delta = [&](const PlannedUIEvent& plan) {
+        const auto before = SemanticGeneration();
+        (void)DispatchOne(f, *n, plan);
+        return SemanticGeneration() - before;
+    };
+    CHECK(delta(plans[0]) == 1);  // 누름: 캡처 + hover + pressed
+    CHECK(f.HighButton().IsPressed());
+    CHECK(delta(plans[0]) == 0);  // 같은 계획을 다시: 달라진 것이 없다
+    CHECK(delta(plans[1]) == 1);  // 캡처한 채 밖으로: hover만 사라진다
+    CHECK(f.HighButton().IsPressed());
+    CHECK_FALSE(f.HighButton().IsHovered());
+    CHECK(delta(plans[2]) == 1);  // 밖에서 놓기: 캡처와 pressed가 풀린다
+    CHECK(f.HighButtonClicks() == 0);
+    CHECK_FALSE(f.HighButton().IsPressed());
+    CHECK(delta(plans[3]) == 1);  // 이제 캡처가 없으니 프리셋이 hover를 얻는다
+    CHECK(f.PresetButton().IsHovered());
+    CHECK(delta(plans[3]) == 0);  // 반복
+}
+
+TEST_CASE("an exhausted semantic generation fails closed on press and click") {
+    UIFrozenInputFixture f;
+    const auto n = f.BuildSnapshot();
+    const FixedPoint onHigh = PxPoint(10.0f, 10.0f);
+    auto state = f.InitialPlanningState();
+    const auto plans = f.ProjectAll(
+        *n, {f.PointerDown(95, onHigh), f.PointerUp(96, onHigh)}, state);
+    REQUIRE(plans[0].targetFromSnapshotN);
+    REQUIRE(plans[1].targetFromSnapshotN);
+
+    {
+        molga::ui::ScopedUIRuntimeGenerationForTesting guard(
+            molga::ui::UIRuntimeGenerationKind::SemanticDirty, UINT64_MAX);
+        const auto press = DispatchOne(f, *n, plans[0]);
+        CHECK(press.merge == UIEventMergeStatus::Merged);
+        CHECK_FALSE(press.result.callbackDelivered);
+        CHECK_FALSE(press.result.consumed);
+        CHECK(press.result.actionMask == 0);
+        CHECK_FALSE(f.HighButton().IsPressed());
+        CHECK(f.Diagnostics().CountSeverity(molga::text::TextSeverity::Blocker) == 1);
+        CHECK(f.Diagnostics().CountFrom(TextDiagnosticCode::LayoutInvalid,
+                                        "ui.input") == 1);
+        // 거절된 두 번째 발송도 Blocker를 되풀이하지 않는다("한 번").
+        const auto again = DispatchOne(f, *n, plans[0]);
+        CHECK_FALSE(again.result.callbackDelivered);
+        CHECK(f.Diagnostics().CountSeverity(molga::text::TextSeverity::Blocker) == 1);
+        CHECK(f.Diagnostics().CountFrom(TextDiagnosticCode::LayoutInvalid,
+                                        "ui.input") == 1);
+    }
+    // 정상 시계에서 누른 뒤, 소진된 시계에서 놓으면 클릭이 나가지 않는다.
+    REQUIRE(DispatchOne(f, *n, plans[0]).result.callbackDelivered);
+    REQUIRE(f.HighButton().IsPressed());
+    {
+        molga::ui::ScopedUIRuntimeGenerationForTesting guard(
+            molga::ui::UIRuntimeGenerationKind::SemanticDirty, UINT64_MAX);
+        const auto release = DispatchOne(f, *n, plans[1]);
+        CHECK_FALSE(release.result.callbackDelivered);
+        CHECK((release.result.actionMask &
+               UIEventActionBit(UIEventAction::Click)) == 0);
+        CHECK(f.HighButtonClicks() == 0);
+        // 이전 상태가 그대로 보인다.
+        CHECK(f.HighButton().IsPressed());
+        // 같은 월드에서 소진이 다시 거절해도 Blocker는 여전히 하나다.
+        CHECK(f.Diagnostics().CountSeverity(molga::text::TextSeverity::Blocker) == 1);
+    }
+}
+
+TEST_CASE("a captured motion plan is marked captured and an uncaptured one is not") {
+    UIFrozenInputFixture f;
+    const auto n = f.BuildSnapshot();
+    const FixedPoint onHigh = PxPoint(10.0f, 10.0f);
+    const FixedPoint empty = PxPoint(700.0f, 500.0f);
+
+    const auto plans = f.ProjectAll(
+        *n, {f.PointerDown(100, onHigh), f.PointerMove(101, empty),
+             f.PointerUp(102, empty), f.PointerMove(103, empty)});
+    REQUIRE(plans.size() == 4);
+    CHECK_FALSE(plans[0].capturedPointerFromSnapshotN);
+    CHECK(plans[1].capturedPointerFromSnapshotN);
+    CHECK(plans[2].capturedPointerFromSnapshotN);
+    // 놓은 뒤에는 캡처가 없다.
+    CHECK_FALSE(plans[3].capturedPointerFromSnapshotN);
+
+    const auto lone = f.ProjectAll(*n, {f.PointerMove(110, onHigh)});
+    CHECK_FALSE(lone[0].capturedPointerFromSnapshotN);
+
+    const auto foreign = f.ProjectAll(
+        *n, {f.PointerDown(120, onHigh),
+             f.PointerMove(121, onHigh, kForeignWindow)});
+    CHECK_FALSE(foreign[1].surfaceEligible);
+    CHECK_FALSE(foreign[1].capturedPointerFromSnapshotN);
+}
+
+// ── Task 12.2 Step E: 한 이벤트 스크롤 핸들러 ────────────────────────────────
+//
+// 라우터(Input 단계)와 스크롤 시스템(Scroll 단계)을 한 누산기에 합친다. 실제
+// 호출 순서와 같다. 스크롤 시스템은 프로세스에 하나(Get())이고 상태는 완전한
+// 식별자로 키가 잡히므로 케이스끼리 상태를 나누지 않는다.
+namespace {
+
+using molga::ui::UIScrollState;
+using molga::ui::UIScrollSystem;
+
+struct ScrollDispatch {
+    UIEventHandlerResult input;
+    UIEventHandlerResult scroll;
+    UIEventMergeStatus inputMerge = UIEventMergeStatus::RejectedSpent;
+    UIEventMergeStatus scrollMerge = UIEventMergeStatus::RejectedSpent;
+    molga::ui::UIEventDispatchRecord record;
+};
+
+ScrollDispatch DispatchWithScroll(UIFrozenInputFixture& f, const UISnapshot& n,
+                                  const PlannedUIEvent& plan) {
+    ScrollDispatch out;
+    UIEventDispatchAccumulator accumulator(plan, f.Diagnostics());
+    out.input = f.Router().HandleEvent(f.World(), n, plan, f.Diagnostics());
+    out.inputMerge = accumulator.Merge(out.input);
+    out.scroll =
+        UIScrollSystem::Get().HandleEvent(f.World(), n, plan, f.Diagnostics());
+    out.scrollMerge = accumulator.Merge(out.scroll);
+    out.record = std::move(accumulator).Finish();
+    return out;
+}
+
+constexpr std::uint32_t AxisControl(Input::GamepadAxis axis) {
+    return static_cast<std::uint32_t>(axis);
+}
+
+// 안쪽 스크롤의 합법 구간은 [-6400, 0](뷰포트 100, 내용 200), 바깥쪽은
+// [-12800, 0](200/400)이다. 심지 않은 뷰는 합법 구간의 위쪽 끝(0)에서 시작하므로
+// 양수 변위를 시험하려면 가운데로 심어야 한다.
+constexpr std::int32_t kInnerMid = -3200;
+
+void SeedInner(UIFrozenInputFixture& f, std::int32_t yRaw) {
+    UIScrollSystem::Get().SeedStateForTesting(
+        f.ScrollIdentity(kInnerScrollId),
+        UIScrollState{RawPoint(0, yRaw), RawPoint(0, 0)});
+}
+
+std::int32_t InnerY(UIFrozenInputFixture& f) {
+    const auto* state =
+        UIScrollSystem::Get().State(f.ScrollIdentity(kInnerScrollId));
+    REQUIRE(state != nullptr);
+    return state->offset.y.Raw();
+}
+
+}  // namespace
+
+TEST_CASE("ScrollAxisOf maps only the right stick") {
+    using molga::ui::ScrollAxisOf;
+    using molga::ui::UIScrollAxis;
+    // 사용자 결정 2026-10-18: 오른쪽 스틱만 스크롤한다.
+    REQUIRE(ScrollAxisOf(AxisControl(Input::GamepadAxis::RightX)).has_value());
+    CHECK(*ScrollAxisOf(AxisControl(Input::GamepadAxis::RightX)) ==
+          UIScrollAxis::Horizontal);
+    REQUIRE(ScrollAxisOf(AxisControl(Input::GamepadAxis::RightY)).has_value());
+    CHECK(*ScrollAxisOf(AxisControl(Input::GamepadAxis::RightY)) ==
+          UIScrollAxis::Vertical);
+    CHECK_FALSE(ScrollAxisOf(AxisControl(Input::GamepadAxis::LeftX)).has_value());
+    CHECK_FALSE(ScrollAxisOf(AxisControl(Input::GamepadAxis::LeftY)).has_value());
+    CHECK_FALSE(
+        ScrollAxisOf(AxisControl(Input::GamepadAxis::LeftTrigger)).has_value());
+    CHECK_FALSE(
+        ScrollAxisOf(AxisControl(Input::GamepadAxis::RightTrigger)).has_value());
+    CHECK_FALSE(ScrollAxisOf(0xFFFFFFFFu).has_value());
+}
+
+TEST_CASE("the scroll handler processes one plan at a time and preserves signed values in native order") {
+    UIFrozenInputFixture f;
+    const auto n = f.BuildSnapshot();
+    const FixedPoint onCombo = PxPoint(210.0f, 10.0f);
+    const auto inner = f.ScrollIdentity(kInnerScrollId);
+    const auto outer = f.ScrollIdentity(kOuterScrollId);
+    // 가운데로 심는다. 위쪽 끝(0)에서 시작하면 +11이 합법 구간에서 잘려 부호를
+    // 구별하지 못한다. 기대 값은 입력의 합이다: 감도 1.0이므로 변위가 그대로
+    // 더해진다(-3200 + 11 = -3189, -5 -> -3194, -13 -> -3207).
+    SeedInner(f, kInnerMid);
+
+    auto state = f.InitialPlanningState();
+    const std::vector<UIInputEvent> events{
+        f.PointerMove(39, onCombo),
+        f.Scroll(40, -7, +11),
+        f.PointerDown(41, onCombo),
+        f.PointerDrag(42, PxPoint(213.0f, 5.0f), +3, -5),
+        // 오른쪽 스틱 세로축(사용자 결정: 왼쪽 스틱은 스크롤하지 않는다).
+        f.GamepadAxis(43, AxisControl(Input::GamepadAxis::RightY), -13)};
+    const auto plans = f.ProjectAll(*n, events, state);
+    REQUIRE(plans.size() == 5);
+    // 전제: 드래그는 잡힌 계획이고 스크롤 사슬은 안쪽 -> 바깥쪽이다.
+    REQUIRE(plans[3].capturedPointerFromSnapshotN);
+    REQUIRE(plans[4].ScrollTargetCount() == 2);
+
+    std::vector<ScrollDispatch> sent;
+    std::vector<std::int32_t> offsets;
+    for (const auto& plan : plans) {
+        sent.push_back(DispatchWithScroll(f, *n, plan));
+        CHECK(sent.back().inputMerge == UIEventMergeStatus::Merged);
+        CHECK(sent.back().scrollMerge == UIEventMergeStatus::Merged);
+        const auto* innerState = UIScrollSystem::Get().State(inner);
+        REQUIRE(innerState != nullptr);
+        offsets.push_back(innerState->offset.y.Raw());
+        // X는 꺼진 축이라 소비되지 않고, Y를 다시 쓰지도 않는다.
+        CHECK(innerState->offset.x.Raw() == 0);
+    }
+    CHECK(offsets == std::vector<std::int32_t>{kInnerMid, kInnerMid + 11,
+                                               kInnerMid + 11,
+                                               kInnerMid + 11 - 5,
+                                               kInnerMid + 11 - 5 - 13});
+    // 바깥쪽은 안쪽이 소비했으므로 한 번도 닿지 않았다.
+    CHECK(UIScrollSystem::Get().State(outer) == nullptr);
+
+    // 감사 기록은 들어온 순서 그대로다.
+    const std::vector<std::uint64_t> order{39, 40, 41, 42, 43};
+    for (std::size_t i = 0; i < sent.size(); ++i) {
+        CHECK(sent[i].record.sequence == order[i]);
+        CHECK(sent[i].scroll.sequence == order[i]);
+        CHECK(sent[i].scroll.stage == UIEventStage::Scroll);
+    }
+    // 휠: 주 대상은 첫 소비자(안쪽 스크롤)다.
+    CHECK((sent[1].record.actionMask & UIEventActionBit(UIEventAction::Scroll)) != 0);
+    CHECK(sent[1].record.consumed);
+    REQUIRE(sent[1].record.runtimeTarget.has_value());
+    CHECK(*sent[1].record.runtimeTarget == inner);
+    CHECK(sent[1].scroll.stageTargetOrdinal == 0);
+    // 드래그와 스틱: 주 대상은 동작 대상(combo 버튼)으로 남고 Scroll 비트가 붙는다.
+    for (const std::size_t i : {std::size_t{3}, std::size_t{4}}) {
+        CHECK((sent[i].record.actionMask & UIEventActionBit(UIEventAction::Scroll)) != 0);
+        REQUIRE(sent[i].record.runtimeTarget.has_value());
+        CHECK(*sent[i].record.runtimeTarget == f.ComboButtonIdentity());
+        CHECK(sent[i].scroll.stageTargetOrdinal == 0);
+        CHECK(sent[i].scroll.consumed);
+        CHECK(sent[i].scroll.arrangementDirty);
+        CHECK(sent[i].scroll.visualDirty);
+    }
+    // 스크롤이 아닌 이벤트(hover, 누름)는 Scroll 비트가 없다.
+    for (const std::size_t i : {std::size_t{0}, std::size_t{2}}) {
+        CHECK((sent[i].record.actionMask & UIEventActionBit(UIEventAction::Scroll)) == 0);
+        CHECK_FALSE(sent[i].scroll.consumed);
+        CHECK_FALSE(sent[i].scroll.arrangementDirty);
+    }
+}
+
+TEST_CASE("an inner scroll target at its boundary declines so the outer consumes the exact delta once") {
+    UIFrozenInputFixture f;
+    const auto n = f.BuildSnapshot();
+    SeedInner(f, -6400);  // 안쪽의 아래쪽 끝
+    const auto plans = f.ProjectAll(
+        *n, {f.PointerMove(49, PxPoint(210.0f, 10.0f)), f.Scroll(50, 0, -20)});
+    REQUIRE(plans[1].ScrollTargetCount() == 2);
+
+    const auto sent = DispatchWithScroll(f, *n, plans[1]);
+    CHECK(sent.scrollMerge == UIEventMergeStatus::Merged);
+    CHECK(InnerY(f) == -6400);
+    const auto* outer =
+        UIScrollSystem::Get().State(f.ScrollIdentity(kOuterScrollId));
+    REQUIRE(outer != nullptr);
+    CHECK(outer->offset.y.Raw() == -20);
+    CHECK(sent.scroll.consumed);
+    CHECK(sent.scroll.stageTargetOrdinal == 1);
+    CHECK(sent.scroll.resolvedStageTarget ==
+          plans[1].TargetFor(UIEventStage::Scroll, 1));
+    REQUIRE(sent.record.runtimeTarget.has_value());
+    CHECK(*sent.record.runtimeTarget == f.ScrollIdentity(kOuterScrollId));
+}
+
+TEST_CASE("a scroll nobody consumes reports no primary and no action") {
+    UIFrozenInputFixture f;
+    const auto n = f.BuildSnapshot();
+    SeedInner(f, -6400);
+    UIScrollSystem::Get().SeedStateForTesting(
+        f.ScrollIdentity(kOuterScrollId),
+        UIScrollState{RawPoint(0, -12800), RawPoint(0, 0)});
+    const auto plans = f.ProjectAll(
+        *n, {f.PointerMove(51, PxPoint(210.0f, 10.0f)), f.Scroll(52, 0, -20)});
+
+    const auto sent = DispatchWithScroll(f, *n, plans[1]);
+    CHECK(sent.scrollMerge == UIEventMergeStatus::Merged);
+    CHECK_FALSE(sent.scroll.consumed);
+    CHECK(sent.scroll.actionMask == 0);
+    CHECK(sent.scroll.stageTargetOrdinal == 0);
+    CHECK(sent.scroll.resolvedStageTarget ==
+          plans[1].TargetFor(UIEventStage::Scroll, 0));
+    CHECK_FALSE(sent.scroll.arrangementDirty);
+    CHECK_FALSE(sent.scroll.visualDirty);
+    CHECK_FALSE(sent.record.runtimeTarget.has_value());
+    CHECK((sent.record.actionMask & UIEventActionBit(UIEventAction::Scroll)) == 0);
+    CHECK(InnerY(f) == -6400);
+}
+
+TEST_CASE("a stale inner scroll target is skipped once and not retargeted") {
+    UIFrozenInputFixture f;
+    const auto n = f.BuildSnapshot();
+    const auto plans = f.ProjectAll(
+        *n, {f.PointerMove(53, PxPoint(210.0f, 10.0f)), f.Scroll(54, 0, -20)});
+    REQUIRE(plans[1].ScrollTargetCount() == 2);
+    const auto inner = f.ScrollIdentity(kInnerScrollId);
+    const auto outer = f.ScrollIdentity(kOuterScrollId);
+
+    // 계획과 발송 사이에 안쪽 뷰가 사라진다: 식별자가 풀리지 않는다.
+    GameObject* innerObject = f.World().FindById(kInnerScrollId);
+    REQUIRE(innerObject != nullptr);
+    innerObject->RemoveComponent<UIScrollView>();
+    f.Diagnostics().Clear();
+
+    const auto first = DispatchWithScroll(f, *n, plans[1]);
+    CHECK(first.scrollMerge == UIEventMergeStatus::Merged);
+    CHECK(f.Diagnostics().CountFrom(TextDiagnosticCode::ReferenceInvalid,
+                                    "ui.scroll") == 1);
+    // 안쪽으로 다시 매기지 않고 바깥쪽으로 걸어 나간다.
+    CHECK(first.scroll.consumed);
+    CHECK(first.scroll.stageTargetOrdinal == 1);
+    CHECK(first.scroll.resolvedStageTarget ==
+          plans[1].TargetFor(UIEventStage::Scroll, 1));
+    REQUIRE(first.record.runtimeTarget.has_value());
+    CHECK(*first.record.runtimeTarget == outer);
+    const auto* outerState = UIScrollSystem::Get().State(outer);
+    REQUIRE(outerState != nullptr);
+    CHECK(outerState->offset.y.Raw() == -20);
+    CHECK(UIScrollSystem::Get().State(inner) == nullptr);
+
+    // 같은 낡은 항목은 되풀이해도 한 번만 보고한다.
+    const auto second = DispatchWithScroll(f, *n, plans[1]);
+    CHECK(second.scrollMerge == UIEventMergeStatus::Merged);
+    CHECK(f.Diagnostics().CountFrom(TextDiagnosticCode::ReferenceInvalid,
+                                    "ui.scroll") == 1);
+    CHECK(UIScrollSystem::Get().State(outer)->offset.y.Raw() == -40);
+}
+
+TEST_CASE("an uncaptured pointer motion never drag-scrolls but a captured one does") {
+    UIFrozenInputFixture f;
+    const auto n = f.BuildSnapshot();
+    const FixedPoint onCombo = PxPoint(210.0f, 10.0f);
+    SeedInner(f, kInnerMid);
+
+    SUBCASE("hovering the same element moves nothing") {
+        const auto plans = f.ProjectAll(
+            *n, {f.PointerMove(55, onCombo),
+                 f.PointerDrag(56, PxPoint(213.0f, 5.0f), +3, -5)});
+        // 전제: 이 계획은 스크롤 사슬을 얼려 두었다 — 사슬이 비어 있으면 이 시험은
+        // 아무것도 구별하지 못한다. 다만 잡힌 계획이 아니다.
+        REQUIRE(plans[1].ScrollTargetCount() == 2);
+        REQUIRE_FALSE(plans[1].capturedPointerFromSnapshotN);
+        for (const auto& plan : plans) {
+            const auto sent = DispatchWithScroll(f, *n, plan);
+            CHECK(sent.scrollMerge == UIEventMergeStatus::Merged);
+            CHECK_FALSE(sent.scroll.consumed);
+            CHECK(sent.scroll.actionMask == 0);
+        }
+        CHECK(InnerY(f) == kInnerMid);
+        CHECK(UIScrollSystem::Get().State(f.ScrollIdentity(kOuterScrollId)) ==
+              nullptr);
+    }
+    SUBCASE("after a captured press the same motion scrolls") {
+        const auto plans = f.ProjectAll(
+            *n, {f.PointerMove(57, onCombo), f.PointerDown(58, onCombo),
+                 f.PointerDrag(59, PxPoint(213.0f, 5.0f), +3, -5)});
+        REQUIRE(plans[2].capturedPointerFromSnapshotN);
+        for (const auto& plan : plans) DispatchWithScroll(f, *n, plan);
+        CHECK(InnerY(f) == kInnerMid - 5);
+    }
+    SUBCASE("a drag of a release is not a scroll either") {
+        // 놓기는 변위를 들고 오지 않지만 들고 왔다 해도 이동이 아니므로 읽지 않는다.
+        auto release = f.PointerUp(60, onCombo);
+        release.logicalDelta = RawPoint(+3, -5);
+        const auto plans = f.ProjectAll(
+            *n, {f.PointerMove(61, onCombo), f.PointerDown(62, onCombo),
+                 release});
+        for (const auto& plan : plans) DispatchWithScroll(f, *n, plan);
+        CHECK(InnerY(f) == kInnerMid);
+    }
+}
+
+TEST_CASE("only the right stick scrolls and an axis the chain does not enable is a no-op") {
+    UIFrozenInputFixture f;
+    const auto n = f.BuildSnapshot();
+    const FixedPoint onCombo = PxPoint(210.0f, 10.0f);
+    SeedInner(f, kInnerMid);
+    auto state = f.InitialPlanningState();
+    // 눌러서 포커스를 세운다. 게임패드 계획은 포커스 경로를 따라간다.
+    const auto setup = f.ProjectAll(
+        *n, {f.PointerMove(63, onCombo), f.PointerDown(64, onCombo)}, state);
+    for (const auto& plan : setup) DispatchWithScroll(f, *n, plan);
+    REQUIRE(state.focused.has_value());
+
+    const auto sendAxis = [&](std::uint64_t sequence, Input::GamepadAxis axis,
+                              std::int32_t raw) {
+        const auto plans = f.ProjectAll(
+            *n, {f.GamepadAxis(sequence, AxisControl(axis), raw)}, state);
+        REQUIRE(plans[0].ScrollTargetCount() == 2);
+        return DispatchWithScroll(f, *n, plans[0]);
+    };
+
+    // 사슬이 있는데도 스크롤하지 않는 축: 왼쪽 스틱, 두 트리거, 알 수 없는 값.
+    for (const auto axis :
+         {Input::GamepadAxis::LeftX, Input::GamepadAxis::LeftY,
+          Input::GamepadAxis::LeftTrigger, Input::GamepadAxis::RightTrigger}) {
+        const auto sent = sendAxis(70 + static_cast<std::uint64_t>(axis), axis, -13);
+        CHECK(sent.scrollMerge == UIEventMergeStatus::Merged);
+        CHECK_FALSE(sent.scroll.consumed);
+        CHECK(sent.scroll.actionMask == 0);
+        CHECK(InnerY(f) == kInnerMid);
+    }
+    // 세로 전용 사슬은 오른쪽 스틱의 가로축 값을 받지 않는다.
+    {
+        const auto sent = sendAxis(80, Input::GamepadAxis::RightX, +9);
+        CHECK(sent.scrollMerge == UIEventMergeStatus::Merged);
+        CHECK_FALSE(sent.scroll.consumed);
+        CHECK(sent.scroll.actionMask == 0);
+        CHECK(InnerY(f) == kInnerMid);
+        CHECK(UIScrollSystem::Get().State(f.ScrollIdentity(kInnerScrollId))
+                  ->offset.x.Raw() == 0);
+    }
+    // 오른쪽 스틱의 세로축은 스크롤한다 — 위의 무동작이 고장이 아님을 보인다.
+    {
+        const auto sent = sendAxis(81, Input::GamepadAxis::RightY, -13);
+        CHECK(sent.scroll.consumed);
+        CHECK(InnerY(f) == kInnerMid - 13);
+    }
+}
+
+TEST_CASE("a right-stick horizontal value scrolls a horizontal chain on its axis only") {
+    UIFrozenInputFixture f;
+    // 안쪽 뷰를 가로 전용으로 바꾸고 내용 폭을 뷰포트의 두 배로 만든다.
+    GameObject* innerObject = f.World().FindById(kInnerScrollId);
+    REQUIRE(innerObject != nullptr);
+    auto* view = innerObject->GetComponent<UIScrollView>();
+    REQUIRE(view != nullptr);
+    view->SetHorizontal(true);
+    view->SetVertical(false);
+    GameObject* content = f.World().FindById(kInnerContentId);
+    REQUIRE(content != nullptr);
+    content->GetComponent<RectTransform>()->SetSizeDelta({200.0f, 200.0f});
+    const auto n = f.BuildSnapshot();
+    const auto inner = f.ScrollIdentity(kInnerScrollId);
+    UIScrollSystem::Get().SeedStateForTesting(
+        inner, UIScrollState{RawPoint(-3200, -3200), RawPoint(0, 0)});
+
+    auto state = f.InitialPlanningState();
+    const auto plans = f.ProjectAll(
+        *n, {f.PointerMove(90, PxPoint(210.0f, 10.0f)),
+             f.PointerDown(91, PxPoint(210.0f, 10.0f)),
+             f.GamepadAxis(92, AxisControl(Input::GamepadAxis::RightX), +9),
+             f.GamepadAxis(93, AxisControl(Input::GamepadAxis::RightY), -13)},
+        state);
+    for (const auto& plan : plans) DispatchWithScroll(f, *n, plan);
+    const auto* after = UIScrollSystem::Get().State(inner);
+    REQUIRE(after != nullptr);
+    // 가로 값은 가로 축에만 더해지고, 세로 값은 꺼진 세로 축에서 소비되지 않는다.
+    CHECK(after->offset.x.Raw() == -3200 + 9);
+    CHECK(after->offset.y.Raw() == -3200);
+}
+
+TEST_CASE("the scroll handler echoes an ineligible plan without touching any state") {
+    UIFrozenInputFixture f;
+    const auto n = f.BuildSnapshot();
+    SeedInner(f, kInnerMid);
+    UIInputEvent foreign = f.Scroll(95, 0, -20);
+    foreign.windowId = kForeignWindow;
+    auto state = f.InitialPlanningState();
+    const auto plans = f.ProjectAll(*n, {foreign}, state);
+    REQUIRE_FALSE(plans[0].surfaceEligible);
+
+    const auto result = UIScrollSystem::Get().HandleEvent(
+        f.World(), *n, plans[0], f.Diagnostics());
+    CHECK(result.sequence == 95);
+    CHECK(result.stage == UIEventStage::Scroll);
+    CHECK(result.stageTargetOrdinal == 0);
+    CHECK_FALSE(result.resolvedStageTarget.has_value());
+    CHECK(result.actionMask == 0);
+    CHECK_FALSE(result.consumed);
+    CHECK_FALSE(result.arrangementDirty);
+    CHECK_FALSE(result.visualDirty);
+    UIEventDispatchAccumulator accumulator(plans[0], f.Diagnostics());
+    CHECK(accumulator.Merge(result) == UIEventMergeStatus::Merged);
+    CHECK(InnerY(f) == kInnerMid);
+}
+
+// ── Task 12.3 Step 4: 계획 상태의 표면 봉인과 주 버튼 전용 ──────────────────
+TEST_CASE("a planning state seeded for another surface plans nothing") {
+    UIFrozenInputFixture f;
+    const auto n = f.BuildSnapshot();
+    const FixedPoint onHigh = PxPoint(10.0f, 10.0f);
+
+    // 다른 창으로 씨앗을 받은 상태. 이벤트와 인자 창은 모두 맞지만 상태가 남의 것이다.
+    UIPlanningState wrongWindow = f.InitialPlanningState();
+    wrongWindow.surfaceWindowId = kForeignWindow;
+    const auto foreignWindowPlan = f.Router().PlanNext(
+        *n, f.SurfaceWindowId(), f.PointerDown(900, onHigh), wrongWindow);
+    CHECK_FALSE(foreignWindowPlan.surfaceEligible);
+    CHECK_FALSE(foreignWindowPlan.targetFromSnapshotN.has_value());
+    CHECK_FALSE(wrongWindow.pointerValid);
+    CHECK_FALSE(wrongWindow.pointerCapture.has_value());
+    CHECK_FALSE(wrongWindow.hovered.has_value());
+
+    // 다른 월드 세대로 씨앗을 받은 상태.
+    UIPlanningState wrongGeneration = f.InitialPlanningState();
+    wrongGeneration.surfaceWorldGeneration = f.World().Generation() + 1;
+    const auto foreignGenerationPlan = f.Router().PlanNext(
+        *n, f.SurfaceWindowId(), f.PointerDown(901, onHigh), wrongGeneration);
+    CHECK_FALSE(foreignGenerationPlan.surfaceEligible);
+    CHECK_FALSE(foreignGenerationPlan.targetFromSnapshotN.has_value());
+    CHECK_FALSE(wrongGeneration.pointerValid);
+    CHECK_FALSE(wrongGeneration.pointerCapture.has_value());
+
+    // 씨앗을 받지 않은 기본 상태(창 0)도 같다.
+    UIPlanningState bare;
+    CHECK_FALSE(f.Router()
+                    .PlanNext(*n, f.SurfaceWindowId(), f.PointerDown(902, onHigh),
+                              bare)
+                    .surfaceEligible);
+    CHECK_FALSE(bare.pointerValid);
+
+    // 대조군: 올바르게 씨앗을 받은 상태는 같은 이벤트를 계획한다.
+    UIPlanningState good = f.InitialPlanningState();
+    const auto plan = f.Router().PlanNext(
+        *n, f.SurfaceWindowId(), f.PointerDown(903, onHigh), good);
+    CHECK(plan.surfaceEligible);
+    REQUIRE(plan.targetFromSnapshotN.has_value());
+    CHECK(*plan.targetFromSnapshotN == f.HighButtonIdentity());
+    CHECK(good.pointerCapture == f.HighButtonIdentity());
+}
+
+TEST_CASE("a non-primary pointer button projects like motion and never presses, captures, clicks or focuses") {
+    UIFrozenInputFixture f;
+    const auto n = f.BuildSnapshot();
+    const FixedPoint onHigh = PxPoint(10.0f, 10.0f);
+    const FixedPoint onCombo = PxPoint(210.0f, 10.0f);
+    const molga::ui::UISurfaceKey key{kSurfaceWindow, f.World().Generation()};
+    auto& table = molga::ui::UIInteractionStateTable::Get();
+    molga::ui::UIFocusSystem focus;
+
+    const auto withButton = [](UIInputEvent event, Input::MouseButton button) {
+        event.control = static_cast<std::uint32_t>(button);
+        return event;
+    };
+    const auto dispatch = [&](const PlannedUIEvent& plan) {
+        (void)f.Router().HandleEvent(f.World(), *n, plan, f.Diagnostics());
+        (void)focus.HandleEvent(f.World(), *n, plan, f.Diagnostics());
+    };
+
+    for (const Input::MouseButton other :
+         {Input::MouseButton::Right, Input::MouseButton::Middle,
+          Input::MouseButton::X1}) {
+        UIPlanningState state = f.InitialPlanningState();
+        const auto press = f.Router().PlanNext(
+            *n, f.SurfaceWindowId(),
+            withButton(f.PointerDown(910, onCombo), other), state);
+        CHECK(press.surfaceEligible);
+        // 투사는 움직임과 같다: 포인터와 hover만. 캡처도 포커스도 없다.
+        CHECK(state.pointerValid);
+        CHECK(state.pointer == onCombo);
+        CHECK(state.hovered == f.ComboButtonIdentity());
+        CHECK_FALSE(state.pointerCapture.has_value());
+        CHECK_FALSE(state.focused.has_value());
+        CHECK_FALSE(press.focusTargetFromSnapshotN.has_value());
+        CHECK_FALSE(press.textInputTargetFromSnapshotN.has_value());
+        dispatch(press);
+        CHECK_FALSE(table.SurfaceOrEmpty(key).pointerCapture.has_value());
+        CHECK_FALSE(table.SurfaceOrEmpty(key).focused.has_value());
+        CHECK_FALSE(table.ButtonState(key, f.ComboButtonIdentity()).pressed);
+
+        const auto release = f.Router().PlanNext(
+            *n, f.SurfaceWindowId(),
+            withButton(f.PointerUp(911, onCombo), other), state);
+        dispatch(release);
+        CHECK_FALSE(table.SurfaceOrEmpty(key).pointerCapture.has_value());
+        CHECK_FALSE(table.SurfaceOrEmpty(key).focused.has_value());
+        CHECK_FALSE(table.ButtonState(key, f.ComboButtonIdentity()).clickedThisFrame);
+        CHECK(f.ComboButtonClicks() == 0);
+    }
+
+    // 왼쪽 드래그 중의 오른쪽 버튼은 캡처를 훔치지도 풀지도 않는다.
+    UIPlanningState state = f.InitialPlanningState();
+    const auto leftDown = f.Router().PlanNext(
+        *n, f.SurfaceWindowId(), f.PointerDown(920, onHigh), state);
+    dispatch(leftDown);
+    REQUIRE(state.pointerCapture == f.HighButtonIdentity());
+    const auto rightDown = f.Router().PlanNext(
+        *n, f.SurfaceWindowId(),
+        withButton(f.PointerDown(921, onCombo), Input::MouseButton::Right), state);
+    dispatch(rightDown);
+    const auto rightUp = f.Router().PlanNext(
+        *n, f.SurfaceWindowId(),
+        withButton(f.PointerUp(922, onCombo), Input::MouseButton::Right), state);
+    dispatch(rightUp);
+    CHECK(state.pointerCapture == f.HighButtonIdentity());
+    CHECK(table.SurfaceOrEmpty(key).pointerCapture == f.HighButtonIdentity());
+    CHECK(f.HighButtonClicks() == 0);
+    // 왼쪽을 같은 버튼 위에서 놓으면 클릭은 정확히 한 번이다(주 버튼은 여전히 클릭한다).
+    const auto leftUp = f.Router().PlanNext(
+        *n, f.SurfaceWindowId(), f.PointerUp(923, onHigh), state);
+    dispatch(leftUp);
+    CHECK(f.HighButtonClicks() == 1);
+    CHECK_FALSE(table.SurfaceOrEmpty(key).pointerCapture.has_value());
+
+    // 대조군: control이 Left인 눌림은 캡처하고 포커스한다.
+    UIPlanningState left = f.InitialPlanningState();
+    const auto leftOnCombo = f.Router().PlanNext(
+        *n, f.SurfaceWindowId(),
+        withButton(f.PointerDown(930, onCombo), Input::MouseButton::Left), left);
+    CHECK(left.pointerCapture == f.ComboButtonIdentity());
+    CHECK(left.focused.has_value());
+    CHECK(leftOnCombo.focusTargetFromSnapshotN.has_value());
 }

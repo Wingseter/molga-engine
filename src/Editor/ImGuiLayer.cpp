@@ -54,9 +54,13 @@ void ImGuiLayer::Init(EngineHost& host) {
     currentHost = nullptr;
     return;
   }
-  host.SetNativeEventObserver([](const void* event) {
-    ImGui_ImplSDL3_ProcessEvent(static_cast<const SDL_Event*>(event));
-  });
+  // Task 13.2: 관찰자는 도장 찍힌 메타데이터도 받는다. 13.3의 편집기 bridge가 그것으로
+  // 텍스트를 소유자별로 거르기 전까지 여기서는 쓰지 않는다 — 원본 텍스트는 아직 그대로
+  // ImGui로 간다(소유권 게이트가 아니다).
+  host.SetNativeEventObserver(
+      [](const void* event, const molga::platform::NativeInputEvent&) {
+        ImGui_ImplSDL3_ProcessEvent(static_cast<const SDL_Event*>(event));
+      });
 
   initialized = true;
 }

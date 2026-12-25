@@ -53,9 +53,10 @@ struct UITextInputEventPayload {
 // 순서 있는 배치의 원소 하나.
 //
 // sequence는 프로세스 전역 비순환 단조 할당기가 낸 0이 아닌 값이고, 호스트/창을
-// 가로질러 엄격 증가한다. traceOrdinal은 이 배치 안의 자리다. 둘 다 남기는
-// 이유: sequence는 재생/역행을 거절하는 데 쓰이고, traceOrdinal은 감사 기록이
-// 원래 순서를 그대로 보이게 한다.
+// 가로질러 엄격 증가한다. traceOrdinal은 정규 트레이스 재생이 따로 주는 0이
+// 아닌 감사 값이고, 프로덕션 호스트 배치는 0으로 둔다(순서는 sequence가 정한다).
+// 둘 다 남기는 이유: sequence는 재생/역행을 거절하는 데 쓰이고, traceOrdinal은
+// 감사 기록이 원래 순서를 그대로 보이게 한다.
 //
 // logicalDelta와 axisValue는 **부호 있는** 값 그대로다. 불리언으로 접으면
 // 저작자가 고른 방향과 세기가 그 자리에서 사라진다.
@@ -70,12 +71,24 @@ struct UIInputEvent {
     molga::FixedPoint logicalDelta;
     molga::Fixed26_6 axisValue = molga::Fixed26_6::FromRaw(0);
     // 버튼 번호 / 키 코드 / 게임패드 버튼·축 이름. 종류가 무엇을 뜻하는지
-    // 정한다.
+    // 정한다. 값의 도메인은 엔진이 가진 SDL 없는 열거형이다(사용자 결정
+    // 2026-10-18):
+    //   Key           -> static_cast<uint32_t>(Input::KeyCode) (HID 위치, 배열 무관)
+    //   GamepadButton -> Input::GamepadButton
+    //   GamepadAxis   -> Input::GamepadAxis
+    //   PointerButton -> Input::MouseButton (Task 12.3 호스트 수집이 채운다)
+    // 이 값을 해석하는 곳은 UINavigationDirectionOf(UIFocusSystem)와
+    // ScrollAxisOf(UIScrollSystem) 둘뿐이다.
     std::uint32_t control = 0;
     molga::platform::NativeKeyModifiers keyModifiers;
     // PointerButton/Key/GamepadButton은 눌림, WindowFocus는 창 활성.
     bool active = false;
     std::optional<UITextInputEventPayload> text;
+    // 네이티브 포커스 상실에 붙은 소유자 전환의 값 복사(13.2). 소유자가 없던 상실도 게시되지
+    // 않은 NoChange로 있다. 14.1이 정확히 이 이벤트 자리에서 적용한다.
+    std::optional<molga::platform::TextInputOwnerTransition> textInputOwnerTransition;
+    // SDL 키 반복. 반복은 포커스 활성화를 만들지 않는다(13.2 D7).
+    bool keyRepeat = false;
 };
 
 // ── Step 4c: 계획의 단계 ────────────────────────────────────────────────────
@@ -101,6 +114,14 @@ struct PlannedUIEvent {
     // 이 이벤트가 이 표면의 것인가. 거짓이면 감사 순서에는 남되 어떤 단계
     // 대상도 없고 어떤 상태도 건드리지 않는다.
     bool surfaceEligible = false;
+    // 이 포인터 이동/놓기가 **잡혀 있는 동안** 계획되었는가(PlanNext의 캡처 분기).
+    // 캡처된 이동과 그냥 hover 이동은 같은 모양의 경로를 얼리므로, 드래그 스크롤과
+    // hover 정리를 가르려면 계획 자신이 말해야 한다. 값만 담고 동작은 없다.
+    bool capturedPointerFromSnapshotN = false;
+    // 이 키/게임패드 누름이 스냅샷 N/투사 상태에서 포커스된 Button의 활성화 자격을 얻었는가
+    // (13.2 D7). 살아 있는 포커스를 발송 때 다시 보지 않으려고 자격을 얼린다 — 같은 배치의
+    // 뒤 이동이 앞 계획의 대상을 바꾸지 못한다.
+    bool focusedActivationFromSnapshotN = false;
 
     // 원본과 호환되는 동작 대상 필드.
     std::optional<UIRuntimeTargetIdentity> targetFromSnapshotN;

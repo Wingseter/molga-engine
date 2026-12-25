@@ -6,7 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_set>
+#include <unordered_map>
 #include <vector>
 
 namespace molga::text {
@@ -60,6 +60,9 @@ private:
 // 기존 사람이 읽는 logger 위의 adapter. 동일한 context key(TextDiagnosticRateLimitKey)의
 // 반복 진단을 최근 maxRememberedKeys개까지 기억해 억제하고, 한도를 넘기기 전에 가장
 // 오래된 key부터 밀어낸다. maxRememberedKeys가 0이면 아무것도 억제하지 않는다.
+// key는 심각도를 보지 않으므로 key마다 지금까지 낸 최고 심각도를 함께 기억한다: 그보다
+// 엄격히 높은 심각도는 억제하지 않고 발행하며(FIFO 항목은 늘리지 않는다), 같거나 낮으면
+// 억제한다. 그렇지 않으면 Error 하나가 같은 key의 뒤이은 Blocker를 삼킨다.
 //
 // 스레드 계약: Report()/ResetRateLimit()는 단일 thread 전용이다. 설계상 텍스트 처리는
 // main-thread deterministic CPU phase로 유지하므로(승인 전까지 background shaping 없음)
@@ -74,7 +77,7 @@ public:
 private:
     std::size_t maxRememberedKeys_ = 0;
     std::deque<std::string> insertionOrder_;
-    std::unordered_set<std::string> rememberedKeys_;
+    std::unordered_map<std::string, TextSeverity> rememberedKeys_;
 };
 
 } // namespace molga::text

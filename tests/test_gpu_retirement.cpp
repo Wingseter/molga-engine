@@ -72,7 +72,7 @@ struct RendererFixture {
         config.width = 64;
         config.height = 64;
         config.visible = false;
-        host = EngineInit(config);
+        host = EngineInit(config, hostDiagnostics);
         REQUIRE(host);
         std::string error;
         REQUIRE_MESSAGE(renderer.Init(&error), error);
@@ -80,8 +80,7 @@ struct RendererFixture {
 
     ~RendererFixture() {
         renderer.Shutdown();
-        molga::text::VectorTextDiagnosticSink shutdownSink;
-        EngineShutdown(host, shutdownSink);
+        EngineShutdown(host, hostDiagnostics);
     }
 
     RendererFixture(const RendererFixture&) = delete;
@@ -108,6 +107,9 @@ struct RendererFixture {
                         "frame " << activeFrameIndex << ": " << error);
     }
 
+    // Task 13.2: host가 참조로 드는 sink. host보다 먼저 선언해 더 오래 산다 —
+    // 소멸자 안의 지역 sink를 넘기면 막힌 종료 뒤 남은 host가 죽은 sink를 든다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
     std::unique_ptr<EngineHost> host;
     Renderer renderer;
     std::uint64_t activeFrameIndex = 0;

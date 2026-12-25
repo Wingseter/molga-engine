@@ -109,14 +109,21 @@ LoggerTextDiagnosticSink::LoggerTextDiagnosticSink(std::size_t maxRememberedKeys
 void LoggerTextDiagnosticSink::Report(TextDiagnostic diagnostic) {
     if (maxRememberedKeys_ > 0) {
         std::string key = TextDiagnosticRateLimitKey(diagnostic);
-        // 지금 기억 중인 동일 key만 억제한다. 밀려난 key는 다시 보고될 수 있다.
-        if (rememberedKeys_.find(key) != rememberedKeys_.end()) return;
-        while (insertionOrder_.size() >= maxRememberedKeys_) {
-            rememberedKeys_.erase(insertionOrder_.front());
-            insertionOrder_.pop_front();
+        // 지금 기억 중인 동일 key는 더 높은 심각도일 때만 통과한다. 밀려난 key는 다시
+        // 보고될 수 있다.
+        const auto remembered = rememberedKeys_.find(key);
+        if (remembered != rememberedKeys_.end()) {
+            if (diagnostic.severity <= remembered->second) return;
+            // 올림은 이미 있는 FIFO 자리를 그대로 쓴다. 항목을 더하면 한도가 거짓이 된다.
+            remembered->second = diagnostic.severity;
+        } else {
+            while (insertionOrder_.size() >= maxRememberedKeys_) {
+                rememberedKeys_.erase(insertionOrder_.front());
+                insertionOrder_.pop_front();
+            }
+            insertionOrder_.push_back(key);
+            rememberedKeys_.emplace(std::move(key), diagnostic.severity);
         }
-        insertionOrder_.push_back(key);
-        rememberedKeys_.insert(std::move(key));
     }
 
     Log::LogMessage m;

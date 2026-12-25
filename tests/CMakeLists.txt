@@ -266,6 +266,11 @@ target_compile_definitions(test_font_assets PRIVATE
 molga_add_text_test(test_font_family test_font_family.cpp)
 target_compile_definitions(test_font_family PRIVATE
     MOLGA_TEXT_QUALIFICATION_SOURCE_ROOT="${CMAKE_SOURCE_DIR}/tests/fixtures/text")
+# test_text와 같은 처리다. test_font_family의 Debug 실측이 33.1초(2026-09-09),
+# 46.5초(10-01)로 늘다가 12-25에 CMakePresets의 전역 60초 상한을 넘었다(15케이스는
+# 모두 통과한다). 같은 fixture 루트를 쓰는 test_font_assets도 병렬 실행에서 58.7초였다.
+# 텍스트 스위트가 왜 이렇게 오래 걸리는가는 여기서도 Task 18.3의 것이다.
+set_tests_properties(test_font_assets test_font_family PROPERTIES TIMEOUT 600)
 
 # Task 5.2 Step 1a: the shaping qualification root and the pinned reference
 # record. Both paths are defined after target creation, on the target
@@ -581,6 +586,12 @@ molga_add_test(test_platform_sdl      test_platform_sdl.cpp)
 target_link_libraries(test_platform_sdl PRIVATE SDL3::SDL3)
 set_tests_properties(test_platform_sdl PROPERTIES
     LABELS "platform;sdl3")
+# Task 13.1: the platform-independent text-input arbiter against a recording mock
+# platform. No SDL, no display, no ICU session — a plain doctest executable.
+molga_add_test(test_text_input_arbiter test_text_input_arbiter.cpp)
+# Task 13.2: the SDL text-input adapter's pure physical-pixel -> window-coordinate
+# conversion. Headless: no video or device initialization; real SDL calls are I7.
+molga_add_test(test_sdl_text_input_platform test_sdl_text_input_platform.cpp)
 molga_add_test(test_gpu_sdl           test_gpu_sdl.cpp)
 set_tests_properties(test_gpu_sdl PROPERTIES
     LABELS "platform;gpu;sdlgpu")
@@ -738,6 +749,26 @@ target_compile_definitions(test_ui_input PRIVATE
 # cases to this file, so the preset's global 60 s cap cannot hold it. As with
 # test_ui_scroll: fitting the contract to the clock would erase the contract.
 set_tests_properties(test_ui_input PROPERTIES TIMEOUT 600)
+
+# Task 12.2: every focus fixture builds a real snapshot through UILayoutSystem::Build,
+# which takes a TextLayoutService and therefore the one process-wide ICU lifetime a
+# session-backed executable owns. The scene draws no text, but the service needs a
+# real one-face font tree, copied per case like test_ui_input.
+molga_add_text_test(test_ui_focus test_ui_focus.cpp)
+target_include_directories(test_ui_focus PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(test_ui_focus PRIVATE
+    MOLGA_TEXT_QUALIFICATION_SOURCE_ROOT="${CMAKE_SOURCE_DIR}/tests/fixtures/text")
+# Per-case fixture isolation (see test_ui_input) in Debug can exceed the preset's 60 s cap.
+set_tests_properties(test_ui_focus PROPERTIES TIMEOUT 600)
+
+# Task 12.3 Step 4: UISystem::ProcessFrame, the one ordered-event loop. Real World,
+# real UILayoutSystem snapshots; the text service needs a one-face font tree copied
+# per case like test_ui_focus.
+molga_add_text_test(test_ui_frame test_ui_frame.cpp)
+target_include_directories(test_ui_frame PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(test_ui_frame PRIVATE
+    MOLGA_TEXT_QUALIFICATION_SOURCE_ROOT="${CMAKE_SOURCE_DIR}/tests/fixtures/text")
+set_tests_properties(test_ui_frame PROPERTIES TIMEOUT 600)
 
 # Task 8.2 Step 0: UILabel now reaches HarfBuzz through the shared pipeline.
 molga_add_text_test(test_ui test_ui.cpp)

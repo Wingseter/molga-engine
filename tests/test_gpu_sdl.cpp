@@ -3,6 +3,7 @@
 #include "Core/AssetDatabase.h"
 #include "Core/TextureManager.h"
 #include "Rendering/Texture.h"
+#include "Text/TextDiagnostic.h"
 #include "UI/UILayoutSystem.h"
 #include "doctest.h"
 
@@ -24,7 +25,9 @@ TEST_CASE("SDL_GPU creates a native device and submits a swapchain pass") {
     config.graphicsBackend = molga::GraphicsBackend::SdlGpu;
     config.graphicsValidation = true;
 
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
     const molga::GraphicsDeviceInfo& info = host->GraphicsInfo();
     CHECK(info.backend == molga::GraphicsBackend::SdlGpu);
@@ -93,7 +96,9 @@ TEST_CASE("TextureManager joins the authored GUID to the live runtime binding") 
     config.height = 64;
     config.visible = false;
     config.graphicsBackend = molga::GraphicsBackend::SdlGpu;
-    auto host = EngineInit(config);
+    // Task 13.2: host가 이 sink를 참조로 들므로 host보다 먼저 선언한다.
+    molga::text::VectorTextDiagnosticSink hostDiagnostics;
+    auto host = EngineInit(config, hostDiagnostics);
     REQUIRE(host);
 
     auto& authority = test_support::AssetDatabaseTestAuthority::Get();
