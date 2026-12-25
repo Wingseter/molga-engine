@@ -1,8 +1,12 @@
 # Tech Stack
 - **Language**: C++17
-- **Build System**: CMake (>= 3.27)
-- **Graphics**: OpenGL, GLFW, GLAD
-- **UI (Editor)**: Dear ImGui
+- **Build**: CMake 3.27+ with presets (`debug`, `release`, `asan`, `ubsan`)
+- **Window and input**: SDL3
+- **Graphics**: SDL_GPU, Metal on macOS; HLSL shaders compiled offline with SDL_shadercross
+- **Editor UI**: Dear ImGui (docking)
+- **Text**: ICU4C, HarfBuzz, stb_truetype rasterizer
+- **Physics**: Box2D v3
 - **Audio**: miniaudio
-- **JSON**: nlohmann/json
-- **Platform**: macOS (Explicit support for CoreAudio/AudioToolbox), likely cross-platform intention.
+- **JSON and images**: nlohmann/json, stb_image
+- **Tests**: doctest through CTest
+- **Platforms**: macOS arm64 is the qualified platform; Linux and Windows are checked only by the manually started CI workflow

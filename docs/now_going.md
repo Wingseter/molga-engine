@@ -2,7 +2,7 @@
 
 > 갱신일: **2026-12-25**
 > 확인 기준: branch `task-13.1-text-input-arbiter`(`system_manage` `e36b5fb`에서 분기). Task 13.1 `cf7032a`·`f184fdd`, Task 13.2 `6a7b24e`…`0902147`. 이전 기준: `fbfe841`까지 `origin/system_manage`에 push됨(`3ecbdaf`). 2026-12-25에 `system_manage`를 이 브랜치까지 fast-forward해 push하고 `main`으로 PR을 열었다. `main`은 `c7096dd`(PR #27)다.
-> 검증 환경: **macOS arm64 / Metal**. Task 13.2 기준 Debug·Release 전체 suite 각각 **113/113**, ASan·UBSan은 §8.1의 13개 대상 13/13(2026-10-27). 2026-12-25 Debug 재실행은 **112/113**이다(아래 점검 참조). 아래 Linux 기록은 이전 실행의 이력이다.
+> 검증 환경: **macOS arm64 / Metal**. Task 13.2 기준 Debug·Release 전체 suite 각각 **113/113**, ASan·UBSan은 13.2 실행 계획 §8.1의 13개 대상 13/13(2026-10-27). 2026-12-25 Debug 재실행은 **112/113**이다(아래 점검 참조). 아래 Linux 기록은 이전 실행의 이력이다.
 > 이 문서는 진행 상태와 재개 지점의 요약이다. 승인된 설계와 실행 하위 계획을 대체하지 않는다.
 
 ## 현재 위치와 즉시 재개 지점
@@ -281,21 +281,21 @@ macOS 등 display가 있는 환경에서만 확인할 수 있는 항목(실제 G
 
 ### 4. 후속 작업: Milestone 13 — 13.1·13.2 완료, 다음 13.3
 
-Opus 구현 검토·수정 커밋 `fbfe841`·`system_manage` fast-forward·`origin/system_manage` push(`3ecbdaf`)를 마쳤다.
-Milestone 13 착수 지시를 받은 뒤 하위 계획 04의 `Task 13.1`(플랫폼 독립 per-window 텍스트 입력 arbiter)부터 시작한다. 12.3이 미리 구현한 부분을
-하위 계획 04의 두 Task에 "Inherited from Task 12.3" 블록으로 적어 뒀다.
+13.1(2026-10-26)과 13.2(2026-10-27)는 끝났다. 결과는 하위 계획 04의 `Implementation record — Task 13.1`과
+`Implementation record — Task 13.2`에 있고, 12.3이 두 Task에 넘긴 항목은 같은 문서의 `Inherited from Task 12.3` 블록에 있다.
 
-- **13.1:** `src/Platform/NativeInputEvent.{h,cpp}`가 이미 있다 → Step 4b는 Create가 아니라 Modify(`text`, `textInputOwnerTransition` 추가; `NativeTextEvent`는 13.1이 만든다). 시퀀스 할당기·`NativeSurfaceBatchStart`(int32 픽셀 씨앗)·`NativeTranslateContext`가 있다. 비-UI SDL 이벤트는 시퀀스만 소비하고 배치에 넣지 않는다. SDL3의 `event.key.mod`.
-- **13.2:** R10과 `PointerButton.control = Input::MouseButton`은 12.3에서 끝났다. 포커스 요소 활성화(Q4b)는 여전히 13.2의 몫이다. 13.2가 남기는 일: 텍스트 도장·arbiter, 2인자 observer, 미수령 poll 거절(`Log::Warn`)·시퀀스 소진(`Log::Error`)을 sink로(`ReferenceInvalid`/Blocker), `CanvasRectToWindowPixels`·커서 매핑·`sdlWindowBoundsPixels`, `SDL_PushEvent` host 테스트. 픽셀 밀도의 출처는 `SDL_GetWindowPixelDensity` 하나다(14.3의 IME 사각형도 같은 값).
-- **14.x / 07로 이월:** ImGui 팝업이 이미지를 덮는 경우 포인터 종류를 이미지 hover로 거르기(13.2/14.3), Game View 매핑이 직전 프레임의 배율·클립·원점을 쓴다(DPI 변경 시 한 프레임 어긋남), smoke 합성 입력은 씨앗이 없고 창 포커스 false, 14.1이 텍스트 핸들러를 `Revalidate` 앞에 넣는다, 07: 같은 월드의 두 표면이 스냅샷 칸을 프레임마다 번갈아 쓴다(성능), Game View와 같은 OS 창에 도킹된 Scene View는 Game View의 hover/pressed 색을 보인다, tick 상한, macOS 실행.
+다음은 Task 13.3이다. 실행 계획
+[`execution/13.3-imgui-bridge-arbiter.md`](superpowers/plans/2026-08-20-ui-text/execution/13.3-imgui-bridge-arbiter.md)이
+확정돼 있고 구현은 시작하지 않았다. 13.2가 뒤 Task에 넘긴 전체 목록은 13.2 구현 기록의 "Carried forward"에 있다.
+
+- **14.x / 07로 이월:** ImGui 팝업이 이미지를 덮는 경우 포인터 종류를 이미지 hover로 거르기(14.3), Game View 매핑이 직전 프레임의 배율·클립·원점을 쓴다(DPI 변경 시 한 프레임 어긋남), smoke 합성 입력은 씨앗이 없고 창 포커스 false, 14.1이 텍스트 핸들러를 `Revalidate` 앞에 넣는다, 07: 같은 월드의 두 표면이 스냅샷 칸을 프레임마다 번갈아 쓴다(성능), Game View와 같은 OS 창에 도킹된 Scene View는 Game View의 hover/pressed 색을 보인다, tick 상한, macOS 실행.
 - **12.2에서 이월돼 소유자가 없는 항목(권위가 침묵):** 자동 탐색이 clip/mask로 가려진 기록을 고를 수 있음; `Revalidate`가 N이 더는 게시하지 않는 기록의 포커스를 유지; 버튼 아닌 컴포넌트의 죽은 identity는 `Revalidate`/월드 해제까지 남음.
 
 ### 5. 후속 단계의 주의점
 
-`Task 13.2`는 포커스 요소의 활성화(Enter/Space/게임패드 South → Click, 사용자 결정 Q4b)를 맡는다 —
-하위 계획 04의 Task 13.2 "Inherited obligations"에 기록했다. 우클릭·중클릭 `R10`(주 버튼만)과
+포커스 요소의 활성화(Enter/Space/게임패드 South → Click, 사용자 결정 Q4b)는 13.2에서, 우클릭·중클릭 `R10`(주 버튼만)과
 `PointerButton.control = Input::MouseButton`은 12.3에서 반영됐다(사용자 결정 Q2). `UIInputEvent::control`의
-도메인(Key/GamepadButton/GamepadAxis/PointerButton = 엔진 enum)은 확정돼 13.2/14.1이 그대로 따른다.
+도메인(Key/GamepadButton/GamepadAxis/PointerButton = 엔진 enum)은 확정돼 14.1도 그대로 따른다.
 
 `Task 14.1`은 `UISelectable` 없는 bare `UITextInput`이 포인터 포커스를 얻지 못하는
 문제를 담당한다. `Task 15.3`의 ScrollView authoring preset에는 빈 viewport 영역에도
@@ -569,10 +569,10 @@ heap-use-after-free(`World::Objects()`를 제자리에서 비우는 도중의 `W
 fixture 접근자의 `World`를 한정한 수정 커밋 `dcd0deb`가 선행한다.
 전체 Debug·Release·ASan·UBSan 통과와 macOS 결과는 이번에 확인하지 않았다.
 
-### 2026-10-04 선행 코드 점검 기록 — 이번 문서 보완의 실행 결과와 구분
+### 2026-10-04 선행 코드 점검 기록 (당시 기준)
 
 아래 build/test 결과는 사용자 제공 점검 보고와 기존 현황 문서에 기록된 같은 HEAD의
-선행 실행 결과를 이관한 것이다. 이번 문서 보완에서 빌드·개별 테스트를 재실행해 얻은
+선행 실행 결과를 이관한 것이다. 당시 문서 보완에서 빌드·개별 테스트를 재실행해 얻은
 결과가 아니다. 직접 다시 확인한 범위는 다음 소절에 별도로 기록한다.
 
 | 검증 | 관찰 결과 | 해석 |
@@ -583,19 +583,19 @@ fixture 접근자의 `World`를 한정한 수정 커밋 `dcd0deb`가 선행한�
 | UI 3종 선택 CTest 실행 | `test_ui_layout` 12.07초 통과 뒤 scroll 실행 중 55초 명령 제한 종료 | 선택 suite 전체 통과 아님 |
 | `ctest --preset debug -R '^test_ui_input$' --output-on-failure` | 16.25초, 1/1 통과 | input 단독 통과 |
 | `ctest --preset debug -R '^test_ui_scroll$' --output-on-failure` | 65초 명령 제한으로 SIGTERM, 완료 결과 없음 | 지연 원인 미확인. assertion 실패나 수렴성 결함과 동일시하지 않음 |
-| 전체 Debug / Release / ASan / UBSan | 선행 점검의 전체 통과 결과 없음 | 현재 HEAD의 최종 qualification 미확인 |
+| 전체 Debug / Release / ASan / UBSan | 선행 점검의 전체 통과 결과 없음 | 당시 HEAD의 최종 qualification 미확인 |
 
-### 이번 문서 보완에서 직접 재확인한 범위
+### 2026-10-04 문서 보완에서 직접 재확인한 범위 (당시 기준)
 
 | 확인 | 결과 | 범위의 한계 |
 |---|---|---|
-| 현재 workspace와 `git log -1` | `/Users/kwon/Workspace/C/molga-engine`, branch `system_manage`, HEAD `dab2f78` (2026-10-02, PR #26 병합) | 기존 현황의 기준점과 일치 |
-| 승인 문서와 `UIScrollSystem::StepAxis` 대조 | 네 가지 수렴성 수정은 승인됐으나 현재 코드는 여전히 이전 반올림·최솟값 규칙 사용 | 구현 미반영을 재확인했으며 테스트 지연의 원인까지 확인한 것은 아님 |
+| 당시 workspace와 `git log -1` | `/Users/kwon/Workspace/C/molga-engine`, branch `system_manage`, HEAD `dab2f78` (2026-10-02, PR #26 병합) | 기존 현황의 기준점과 일치 |
+| 승인 문서와 `UIScrollSystem::StepAxis` 대조 | 네 가지 수렴성 수정은 승인됐으나 당시 코드는 이전 반올림·최솟값 규칙 사용. 2026-10-18 `c72ac61`에서 반영됨 | 당시 구현 미반영을 재확인했으며 테스트 지연의 원인까지 확인한 것은 아님 |
 | `ctest --preset debug -N` | 종료 코드 0, 등록된 테스트 109개 | 테스트 목록만 확인했으며 테스트 본체는 실행하지 않음 |
 
-이번 요청에서는 진행 현황 문서만 보완했다. 엔진 빌드, input/layout/scroll 테스트 실행,
-전체 Debug·Release·ASan·UBSan 재검증은 수행하지 않았다. 기존 통과 기록을 이번
-문서 보완의 새 통과 증거로 승격하지 않는다.
+당시에는 진행 현황 문서만 보완했다. 엔진 빌드, input/layout/scroll 테스트 실행,
+전체 Debug·Release·ASan·UBSan 재검증은 수행하지 않았다. 당시 인용한 통과 기록은
+문서 보완의 새 통과 증거가 아니다.
 
 ### 과거 기록 — 현재 HEAD의 새 통과 증거와 구분
 
@@ -670,12 +670,6 @@ SDL3 platform의 선행 commit은 `dd2cc4b`다. SDL_GPU/Metal Stage 2의 구현�
 qualification은 기존 기준선의 이력이며 현재 UI/Text 작업의 완료를 의미하지 않는다.
 
 2026-12-25 점검에서 미커밋 상태였던 `.serena/project.yml`의 자동 생성 양식 변경은 `796d23e`로 커밋했다.
-아래 두 문단은 2026-10-04 문서 보완 당시의 기록이다.
 
-사용자 제공 선행 코드 점검에서는 `.serena/project.yml`만 미커밋 상태였으나,
-**이번 문서 보완 요청을 시작할 때는 `.serena/project.yml`과 `docs/now_going.md`
-양쪽에 기존 미커밋 변경이 있었다.** 두 시점의 작업 트리 상태를 혼동하지 않는다.
-
-기존 현황 문서의 변경 내용을 유지하면서 재개 조건과 검증 기록의 출처를 보완했다.
-이번 요청의 수정 대상은 `docs/now_going.md`뿐이며 `.serena/project.yml`은 수정하지
-않는다. 엔진 코드 수정, 새로운 설계 결정, commit/push는 수행하지 않는다.
+2026-10-04 문서 보완 때는 `docs/now_going.md`만 고쳤고 코드 수정, 설계 결정, commit/push는 하지 않았다.
+당시 작업 트리에는 `.serena/project.yml`과 이 문서의 미커밋 변경이 먼저 있었다.

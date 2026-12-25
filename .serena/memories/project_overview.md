@@ -1,14 +1,13 @@
 # Project Overview
 **Name**: molga-engine
-**Type**: 2D Game Engine (C++)
+**Type**: 2D game engine in C++17, with an editor and a standalone runtime.
 
-A custom 2D game engine featuring an editor and a runtime environment. It supports entity-component-system (ECS) architecture, scripting, physics (box collider), and audio.
+- Working rules, build and test commands: `AGENTS.md`
+- Current status, next task and the documents that define the design: `docs/now_going.md`
 
-## Key Components
-- **Editor**: Built with ImGui, allows scene editing, hierarchy management, and property inspection.
-- **Runtime**: A standalone player for running games created with the engine.
-- **ECS**: Component-based architecture for game objects.
-
-## Entry Points
-- Editor: `src/main.cpp`
-- Runtime: `src/runtime_main.cpp`
+## Targets
+- `molga_core`: static library shared by the editor and the runtime (ECS, rendering, text, UI, physics, audio, scripting)
+- `molga_engine`: editor, entry point `src/main.cpp`
+- `molga_runtime`: standalone player for packaged games, entry point `src/runtime_main.cpp`
+- `molga_shaderc`: host tool that compiles the HLSL shader bundle
+- `molga_migrate`: input settings migration tool
