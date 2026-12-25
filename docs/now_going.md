@@ -1,7 +1,7 @@
 # Molga Engine - 프로젝트 현황
 
 > 갱신일: **2026-12-25**
-> 확인 기준: branch `task-13.1-text-input-arbiter`(`system_manage` `e36b5fb`에서 분기). Task 13.1 `cf7032a`·`f184fdd`, Task 13.2 `6a7b24e`…`0902147`. 이전 기준: `fbfe841`까지 `origin/system_manage`에 push됨(`3ecbdaf`). 2026-12-25에 `system_manage`를 이 브랜치까지 fast-forward해 push하고 `main`으로 PR을 열었다. `main`은 `c7096dd`(PR #27)다.
+> 확인 기준: branch `task-13.1-text-input-arbiter`(`system_manage` `e36b5fb`에서 분기). Task 13.1 `cf7032a`·`f184fdd`, Task 13.2 `6a7b24e`…`0902147`. 이전 기준: `fbfe841`까지 `origin/system_manage`에 push됨(`3ecbdaf`). 2026-12-25에 `system_manage`를 이 브랜치까지 fast-forward해 push하고 PR #28로 `main`에 병합했다. 그 전의 `main`은 `c7096dd`(PR #27)다.
 > 검증 환경: **macOS arm64 / Metal**. Task 13.2 기준 Debug·Release 전체 suite 각각 **113/113**, ASan·UBSan은 13.2 실행 계획 §8.1의 13개 대상 13/13(2026-10-27). 2026-12-25 Debug 재실행은 **112/113**이다(아래 점검 참조). 아래 Linux 기록은 이전 실행의 이력이다.
 > 이 문서는 진행 상태와 재개 지점의 요약이다. 승인된 설계와 실행 하위 계획을 대체하지 않는다.
 
@@ -15,7 +15,7 @@
 레거시 `ProcessInput` 경로는 삭제됐다.
 
 **현재 위치: Task 13.2(EngineHost의 단일 순서 native 이벤트 벡터와 arbiter 소유) 구현·검토 완료(2026-10-27).**
-13.1(`cf7032a` `f184fdd`)과 13.2(`6a7b24e`…`0902147`)가 branch `task-13.1-text-input-arbiter`에 있다. 다음은
+13.1(`cf7032a` `f184fdd`)과 13.2(`6a7b24e`…`0902147`)는 PR #28로 `main`에 병합했다. 다음은
 Task 13.3(엔진 소유 ImGui bridge가 arbiter를 따르게 하기)이다. 그 실행 계획은 Opus 계획 검토를 거쳐 확정돼 있고
 ([`execution/13.3-imgui-bridge-arbiter.md`](superpowers/plans/2026-08-20-ui-text/execution/13.3-imgui-bridge-arbiter.md)),
 구현은 아직 시작하지 않았다. 그 뒤 Milestone 14 → 저작·마이그레이션(05) → 패키징(06) → qualification(07) 순서다.
@@ -52,7 +52,7 @@ Task 11.3 Step 5e 스크롤 수렴성 amendment는 `c72ac61`에 반영돼 있다
 다른 긴 텍스트 테스트와 달리 `tests/CMakeLists.txt`에 `TIMEOUT 600`이 없었다. 병렬 실행에서 58.7초였던
 `test_font_assets`도 같은 상태였다. Release·ASan·UBSan은 이번에 다시 실행하지 않았다.
 
-**CI는 `main`에서 실패 중이다.** PR #26(2026-10-02)과 PR #27(2026-10-18) 병합 실행은 7개 작업이 모두 실패했다.
+**CI는 `main`에서 계속 실패하고 있었다.** PR #26(2026-10-02)과 PR #27(2026-10-18) 병합 실행은 7개 작업이 모두 실패했다.
 PR #27 로그 기준으로 전부 Build 단계에서 멈춰 테스트는 실행되지 않았다.
 
 - macOS·Linux·sanitizer: 엔진 저장소 체크아웃에 `lfs: true`가 없다. `resources/text/icudt78l.dat`가 133바이트
@@ -61,8 +61,30 @@ PR #27 로그 기준으로 전부 Build 단계에서 멈춰 테스트는 실행�
 - Windows: `cmake/TextDependencies.cmake`가 ICU의 POSIX `configure`를 직접 실행하며 Windows용 처리가 없다.
 
 **같은 날 수정한 것.** 두 폰트 테스트에 `TIMEOUT 600`을 주고 함께 실행해 38.4초와 74.8초에 통과했다. CI의 엔진
-체크아웃 네 곳에 `lfs: true`를 넣었다(서브모듈에는 LFS 필터가 없다). 이 CI 수정의 실제 효과는 PR #28의 첫 실행 결과로 확인한다.
+체크아웃 네 곳에 `lfs: true`를 넣었다(서브모듈에는 LFS 필터가 없다). 효과는 아래 PR #28 실행에서 확인했다.
 Windows의 ICU 빌드는 아직 고치지 않았다.
+
+**PR #28의 첫 CI 실행**([실행 51741791453](https://github.com/Wingseter/molga-engine/actions/runs/51741791453), `456643e`).
+LFS 수정은 효과가 있었다. macOS와 Linux 모두 ICU 데이터 검사와 빌드를 통과했다.
+
+| 작업 | 결과 |
+|---|---|
+| macOS debug | 모든 단계 통과 |
+| macOS release, ASan | 실행되지 않음. GitHub의 macOS 러너를 배정받지 못해 취소됨 |
+| UBSan | 이 기록 시점에 실행 중. 최종 결과는 위 링크에서 확인한다 |
+| Linux debug (GCC 15.2) | 단위 테스트 104개 중 2개 실패: `test_gpu_retirement`, `test_ui_render_clip` |
+| Linux release (GCC 15.2) | 단위 테스트 104개 중 3개 실패: 위 2개와 `test_physics_query` |
+| Windows | ICU `configure` 단계에서 빌드 실패(기존 문제) |
+
+남은 일:
+
+- [ ] `test_physics_query`가 Linux release에서만 실패하는 원인 조사. `tests/test_physics_query.cpp:190`에서 반지름 5인 원의
+  중심 `{100, 120}`을 찍었는데 `Physics2D::OverlapPoint`가 원을 돌려주지 않는다. Linux debug와 macOS debug는 이번 실행에서,
+  macOS release는 2026-10-27 로컬 전체 suite에서 통과했다.
+- [ ] `test_gpu_retirement`와 `test_ui_render_clip`은 display가 없으면 실패하는데(`No available video device`) Linux 단위 테스트
+  단계에 들어 있다. `xvfb-run`으로 돌리거나 그 단계에서 빼는 방법이 있고, 둘 다 아직 시도하지 않았다.
+- [ ] Windows용 ICU 빌드.
+- [ ] macOS release와 ASan은 CI를 다시 실행해야 결과를 알 수 있다.
 
 **CI는 수동 실행 전용이다(2026-12-25 사용자 결정).** 실행이 오래 걸려 PR·병합 자동 실행을 껐다. 로컬 검증은
 macOS뿐이므로 Linux·Windows 확인이 필요하면 GitHub Actions에서 `CI`를 직접 실행한다.
