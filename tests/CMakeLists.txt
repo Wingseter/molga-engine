@@ -266,6 +266,11 @@ target_compile_definitions(test_font_assets PRIVATE
 molga_add_text_test(test_font_family test_font_family.cpp)
 target_compile_definitions(test_font_family PRIVATE
     MOLGA_TEXT_QUALIFICATION_SOURCE_ROOT="${CMAKE_SOURCE_DIR}/tests/fixtures/text")
+# test_text와 같은 처리다. test_font_family의 Debug 실측이 33.1초(2026-09-09),
+# 46.5초(10-01)로 늘다가 12-25에 CMakePresets의 전역 60초 상한을 넘었다(15케이스는
+# 모두 통과한다). 같은 fixture 루트를 쓰는 test_font_assets도 병렬 실행에서 58.7초였다.
+# 텍스트 스위트가 왜 이렇게 오래 걸리는가는 여기서도 Task 18.3의 것이다.
+set_tests_properties(test_font_assets test_font_family PROPERTIES TIMEOUT 600)
 
 # Task 5.2 Step 1a: the shaping qualification root and the pinned reference
 # record. Both paths are defined after target creation, on the target
